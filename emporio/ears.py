@@ -50,6 +50,29 @@ def find_wake(text: str, wake_words: list[str]) -> bool:
     return False
 
 
+def _physical_cores() -> int:
+    """Real cores, not hyper-threads: Whisper runs slower when given the doubled count."""
+    import subprocess
+    import sys
+
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(["sysctl", "-n", "hw.physicalcpu"], capture_output=True, text=True, timeout=3)
+            n = int(out.stdout.strip())
+            if n > 0:
+                return n
+        except Exception:
+            pass
+    return max(1, (os.cpu_count() or 4) // 2) if (os.cpu_count() or 0) > 4 else (os.cpu_count() or 4)
+
+
+def _just_the_name(text: str) -> bool:
+    """'Emporio.' / 'Hey Emporio?' with nothing after it."""
+    from .quick import _strip
+
+    return len(_strip(text)) < 2
+
+
 class Ears:
     def __init__(
         self,
@@ -57,6 +80,7 @@ class Ears:
         on_state: Callable[[str], None],
         on_mic_blocked: Callable[[bool], None] | None = None,
         on_speech_begin: Callable[[], None] | None = None,
+        on_name_only: Callable[[], None] | None = None,
     ):
         """on_heard(text, addressed, language): addressed=True when the name was said or
         we're inside the follow-up window. on_state('listening'|'hearing'|'muted')."""
@@ -76,6 +100,8 @@ class Ears:
         self.on_mic_blocked = on_mic_blocked
         # Called the moment someone starts talking, to get things ready early.
         self.on_speech_begin = on_speech_begin
+        # Called when only his name was said ("Emporio." ... pause ... question).
+        self.on_name_only = on_name_only
         self.last_voice_at = 0.0  # when the last loud frame arrived
         self.last_transcribe_s = 0.0
         self._zero_frames = 0
@@ -118,7 +144,7 @@ class Ears:
             settings.whisper_model,
             device=settings.whisper_device,
             compute_type=compute,
-            cpu_threads=os.cpu_count() or 4,  # use every core: transcribing is the slow part
+            cpu_threads=_physical_cores(),
         )
 
     def _callback(self, indata, frames, time_info, status) -> None:  # audio thread
@@ -232,7 +258,12 @@ class Ears:
 
     def _handle(self, audio: np.ndarray) -> None:
         follow_up = self._speech_started < self._follow_up_until
-        lang = None if settings.language == "auto" else settings.language
+        if settings.language in ("en", "es"):
+            lang = settings.language
+        elif settings.whisper_language in ("", "auto"):
+            lang = None
+        else:
+            lang = settings.whisper_language  # skips language guessing: much faster
         started = time.time()
         try:
             segments, info = self._model.transcribe(
@@ -252,10 +283,21 @@ class Ears:
         log.info("Transcribed %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, self.last_transcribe_s)
         if not text or len(_normalize(text).strip()) < 2:
             return
-        addressed = find_wake(text, settings.wake_words) or follow_up
+        named = find_wake(text, settings.wake_words)
+        addressed = named or follow_up
+        if named and _just_the_name(text):
+            # Only his name: wait for the question instead of answering "Emporio." on its own.
+            log.info("Heard his name; listening for the question")
+            self._follow_up_until = time.time() + settings.follow_up_seconds
+            if self.on_name_only:
+                self.on_name_only()
+            return
         log.info("Heard (%s): %s", "to me" if addressed else "ignored", text)
         if addressed:
             self._follow_up_until = 0.0
+        # The language is only passed on when it was really detected (not forced).
+        language = getattr(info, "language", None) if lang is None else (
+            lang if settings.language in ("en", "es") else None)
         # The recording goes along too: Gemini can listen to it directly, which is more
         # accurate than the fast local transcript.
-        self.on_heard(text, addressed, getattr(info, "language", None), audio)
+        self.on_heard(text, addressed, language, audio)

@@ -114,6 +114,7 @@ class Emporio:
             on_state=self._set_state_from_ears,
             on_mic_blocked=self._mic_blocked,
             on_speech_begin=self._warm_brain,
+            on_name_only=self._name_only,
         )
         self.ears.start()
         self.ears.ready.wait(timeout=600)
@@ -195,6 +196,14 @@ class Emporio:
         if addressed:
             self.submit(text, language=language, audio=audio)
 
+    def _name_only(self) -> None:
+        """He heard just his name: a short "yes?" sound, then he waits for the question."""
+        from .voice import chime
+
+        if settings.ack_sound:
+            chime()
+        self._set_state("listening")
+
     def _warm_brain(self) -> None:
         if self.brain is not None and hasattr(self.brain, "warm"):
             self.brain.warm()
@@ -249,7 +258,7 @@ class Emporio:
 
     def _answer_streaming(self, text: str, language: str | None, audio: Any, started: float) -> None:
         """Ask the AI and start talking as soon as its first sentence is written."""
-        from .voice import TextStream, chime, is_spanish
+        from .voice import TextStream, chime
 
         if settings.ack_sound:
             chime()  # instant "got it" while the AI thinks
@@ -276,7 +285,8 @@ class Emporio:
                 self._set_state("speaking")
             self._on_speech_start(env, seconds)
 
-        spanish = True if language == "es" else (False if language == "en" else is_spanish(text))
+        # With a known language, use it; otherwise the voice follows the reply itself.
+        spanish = True if language == "es" else (False if language == "en" else None)
         speaker = self.voice.stream(on_start=on_start, spanish=spanish)
         reply = ""
         try:

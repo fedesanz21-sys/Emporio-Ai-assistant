@@ -20,6 +20,34 @@ UI_DIR = Path(__file__).resolve().parent / "ui"
 load_dotenv(ROOT / ".env")
 
 
+def _migrate_settings() -> None:
+    """One-time changes to an existing .env when an update changes a default.
+
+    v4 (speed): the light Whisper model. Only a value that is still the old default is
+    changed, and only once, so a later choice of yours is kept."""
+    env_file, marker = ROOT / ".env", DATA_DIR / ".migrated-v4"
+    if marker.exists() or not env_file.exists():
+        return
+    try:
+        text = env_file.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        changed = False
+        for i, line in enumerate(lines):
+            if line.strip() == "WHISPER_MODEL=base":
+                lines[i] = "WHISPER_MODEL=tiny"
+                os.environ["WHISPER_MODEL"] = "tiny"
+                changed = True
+        if changed:
+            env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        marker.write_text("done\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+_migrate_settings()
+
+
 def _get(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
@@ -52,7 +80,7 @@ class Settings:
             w.strip().lower()
             for w in _get(
                 "EMPORIO_WAKE_WORDS",
-                "emporio,emporium,emporia,imperio,empório,emporio's,amporio,emperio",
+                "emporio,emporium,emporia,imperio,empório,emporio's,amporio,emperio,imporio,emporios,amporium",
             ).split(",")
             if w.strip()
         ]
@@ -77,7 +105,12 @@ class Settings:
     claude_effort: str = field(default_factory=lambda: _get("CLAUDE_EFFORT", "low"))
 
     # Ears (speech to text)
-    whisper_model: str = field(default_factory=lambda: _get("WHISPER_MODEL", "base"))
+    # tiny is fastest: it only has to catch his name and simple commands, because
+    # Gemini listens to the recording itself. base or small transcribe better but slower.
+    whisper_model: str = field(default_factory=lambda: _get("WHISPER_MODEL", "tiny"))
+    # Language the local transcript is made in. "en" skips language guessing (much faster);
+    # Gemini still hears Spanish fine. "auto" guesses each time.
+    whisper_language: str = field(default_factory=lambda: _get("WHISPER_LANGUAGE", "en").lower())
     whisper_device: str = field(default_factory=lambda: _get("WHISPER_DEVICE", "cpu"))
     # "auto" detects English or Spanish per sentence. Set "en" or "es" to force one.
     language: str = field(default_factory=lambda: _get("EMPORIO_LANGUAGE", "auto"))
@@ -88,6 +121,12 @@ class Settings:
     follow_up_seconds: float = field(default_factory=lambda: _float("FOLLOW_UP_SECONDS", 8.0))
 
     # Voice (text to speech)
+    # "auto": the Mac's built-in voice on a Mac (instant, offline), the free online
+    # Microsoft voice elsewhere. "mac" or "edge" to choose.
+    voice_engine: str = field(default_factory=lambda: _get("VOICE_ENGINE", "auto").lower())
+    # A specific Mac voice, e.g. "Evan (Enhanced)". Empty: the best one installed.
+    mac_voice: str = field(default_factory=lambda: _get("MAC_VOICE"))
+    mac_voice_es: str = field(default_factory=lambda: _get("MAC_VOICE_ES"))
     elevenlabs_api_key: str = field(default_factory=lambda: _get("ELEVENLABS_API_KEY"))
     elevenlabs_voice_id: str = field(default_factory=lambda: _get("ELEVENLABS_VOICE_ID"))
     elevenlabs_model: str = field(

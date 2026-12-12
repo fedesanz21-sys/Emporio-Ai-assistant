@@ -83,8 +83,12 @@ Some schools block outside apps from reading Classroom. If Emporio says Classroo
 
 **If Google makes you sign in again every week:** that's the "Testing" mode. In **Google Auth Platform → Audience**, click **Publish app**. You'll still see the "unverified" warning when you sign in, which is fine for your own use.
 
-### 5. (Optional) A premium voice
-Emporio talks with a free Microsoft voice out of the box. For a more lifelike voice, add your ElevenLabs key and a voice ID to `.env` (`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`).
+### 5. (Optional) A better voice
+On a Mac, Emporio talks with your Mac's own voice, which starts speaking instantly because nothing goes over the internet. It picks the best English and Spanish voices you have installed.
+
+For a much nicer one, download a free Premium or Enhanced voice: **System Settings → Accessibility → Spoken Content → System voice → Manage Voices…**, pick English (for example "Evan (Enhanced)" or "Zoe (Premium)") and Spanish ("Jorge (Enhanced)" or "Mónica (Enhanced)"), and download them. Restart Emporio and he uses them by himself. To pick one by name, set `MAC_VOICE` (and `MAC_VOICE_ES`) in `.env`.
+
+For the online Microsoft voice he used before, set `VOICE_ENGINE=edge` (it sounds good but takes a few seconds to start each answer). For a premium voice, add your ElevenLabs key and a voice ID to `.env` (`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`).
 
 ### 6. (Optional) Play any song by voice
 Without this, "play music" opens Spotify and presses play, and a specific song opens Spotify's search. To let him play exactly what you ask for, you need **Spotify Premium** (Spotify's rule) and a free Spotify developer app:
@@ -127,12 +131,15 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 |---|---|
 | `MIC_SENSITIVITY` | Raise to 4 or 5 if he reacts to background noise; lower to 2 if he misses you. |
 | `MIC_DEVICE` | Pick a specific microphone by its number from `check.command`. |
-| `WHISPER_MODEL` | `base` is the default and fastest. With Gemini he also listens to your actual recording, so it stays accurate. `small` or `medium` transcribe better on their own but make him slower. |
+| `WHISPER_MODEL` | `tiny` is the default and the fastest (about a second). With Gemini he also listens to your actual recording, so it stays accurate. `base` or `small` transcribe better on their own but make him slower. |
+| `WHISPER_LANGUAGE` | `en` (the default) skips the slow language guess. Spanish still works, because Gemini hears your real voice. `auto` guesses the language each time, which is slower. |
+| `VOICE_ENGINE` | `auto` uses the Mac's instant voice. `edge` uses the online Microsoft voice. |
+| `MAC_VOICE`, `MAC_VOICE_ES` | The Mac voice for English and Spanish replies, like `Evan (Enhanced)`. Empty picks the best one installed. |
 | `EMPORIO_LANGUAGE` | `auto` (English and Spanish), or `en` / `es` to lock one. |
 | `CLAUDE_EFFORT` | `low` replies fastest. `medium` thinks harder. |
-| `EDGE_TTS_VOICE` | The free voice. Try `en-GB-RyanNeural` (British) or `es-AR-TomasNeural` (Argentine Spanish). |
+| `EDGE_TTS_VOICE` | The online voice (with `VOICE_ENGINE=edge`). Try `en-GB-RyanNeural` (British) or `es-AR-TomasNeural` (Argentine Spanish). |
 | `FOLLOW_UP_SECONDS` | How long he keeps listening after he talks. |
-| `EDGE_TTS_VOICE_ES` | The free voice for Spanish replies. |
+| `EDGE_TTS_VOICE_ES` | The online voice for Spanish replies. |
 | `EMPORIO_CITY`, `EMPORIO_LATITUDE`, `EMPORIO_LONGITUDE` | Your location, for the weather and the sky. Madrid by default. |
 | `EMPORIO_CURRENCY` | Currency for crypto prices (EUR by default). |
 | `ANNOUNCE_HOMEWORK`, `ANNOUNCE_EMAIL` | Set to `false` if you don't want spoken alerts. |
@@ -151,7 +158,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 - **More free brain power (optional):** add a free Groq key too (https://console.groq.com/keys, paste it after `GROQ_API_KEY=` with `edit_settings.command`). When Gemini is busy, Groq answers instead.
 - **If Google says its free tier isn't available in your country:** Google's terms say people in the EU may only use the paid Gemini service, and Google could start blocking the free one there. If that happens, Emporio tells you, and the free Groq key above keeps him working.
 - **Claude (paid, optional):** set `BRAIN_PROVIDER=claude` and put a Claude key with credit in `ANTHROPIC_API_KEY`. Usually a few cents a day.
-- **Problems?** Run `run_debug.command` to see live logs, or open `data/emporio.log`. It also shows how long each step took ("Transcribed … in", "AI answered in", "Voice ready in").
+- **Problems?** Run `run_debug.command` to see live logs, or open `data/emporio.log`. After each answer it prints a SPEED line that shows where the time went: waiting for you to finish, transcribing, Gemini's first words and the voice.
 - **Quit Emporio:** click the red dot, or press Cmd+Q in his window.
 
 ## Files

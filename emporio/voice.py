@@ -74,6 +74,100 @@ def _edge(text: str, voice: str | None = None) -> bytes:
     return asyncio.run(run())
 
 
+# ------------------------------------------------------------------ Mac voice
+#
+# macOS's own speech engine ("say"): starts in a fraction of a second and works
+# offline. Downloaded Premium/Enhanced voices sound the most natural
+# (System Settings > Accessibility > Spoken Content > System voice > Manage Voices).
+
+_NOVELTY = {
+    "albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos", "good news", "jester",
+    "organ", "superstar", "trinoids", "whisper", "wobble", "zarvox", "fred", "junior", "kathy",
+    "ralph", "eddy", "flo", "grandma", "grandpa", "reed", "rocko", "sandy", "shelley", "deranged",
+    "hysterical", "pipe organ", "princess",
+}
+_MAC_EN = ["Evan", "Nathan", "Tom", "Alex", "Daniel", "Oliver", "Aaron", "Arthur", "Samantha", "Ava", "Zoe", "Allison"]
+_MAC_ES = ["Jorge", "Juan", "Diego", "Carlos", "Mónica", "Marisol", "Paulina", "Angélica"]
+_mac_voice_list: list[tuple[str, str]] | None = None
+
+
+def mac_voices() -> list[tuple[str, str]]:
+    """Installed Mac voices as (name, locale), e.g. ("Evan (Enhanced)", "en_US")."""
+    global _mac_voice_list
+    if _mac_voice_list is None:
+        import subprocess
+
+        out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
+        found = []
+        for line in out.splitlines():
+            m = re.match(r"^(.+?)\s+([a-z]{2,3}[_-][A-Za-z0-9]+)\s+#", line)
+            if m:
+                found.append((m.group(1).strip(), m.group(2).replace("-", "_")))
+        _mac_voice_list = found
+    return _mac_voice_list
+
+
+def pick_mac_voice(spanish: bool, voices: list[tuple[str, str]] | None = None) -> str | None:
+    wanted = (settings.mac_voice_es if spanish else settings.mac_voice).strip()
+    voices = mac_voices() if voices is None else voices
+    names = {n.lower(): n for n, _ in voices}
+    if wanted and wanted.lower() in names:
+        return names[wanted.lower()]
+    prefix = "es" if spanish else "en"
+    mine = [(n, loc) for n, loc in voices if loc.lower().startswith(prefix)
+            and re.sub(r"\s*\(.*\)", "", n).strip().lower() not in _NOVELTY]
+    if not mine:
+        return None
+    order = _MAC_ES if spanish else _MAC_EN
+    home = ("es_es", "es_mx") if spanish else ("en_us", "en_gb")
+
+    def rank(item: tuple[str, str]) -> tuple:
+        name, loc = item
+        base = re.sub(r"\s*\(.*\)", "", name).strip()
+        low = name.lower()
+        quality = 0 if "premium" in low else 1 if "enhanced" in low else 2
+        known = order.index(base) if base in order else len(order)
+        # Natural (Premium/Enhanced) voices first, then the list order (male voices
+        # first: Emporio is a "he"), then the home accent.
+        return (quality == 2, known, quality, 0 if loc.lower() in home else 1, name)
+
+    return sorted(mine, key=rank)[0][0]
+
+
+def _mac_say(text: str, voice: str) -> bytes:
+    """Speak into a WAV file with the Mac's voice and return its bytes."""
+    import os
+    import subprocess
+    import tempfile
+
+    fd, path = tempfile.mkstemp(prefix="emporio-say-", suffix=".wav")
+    os.close(fd)
+    try:
+        subprocess.run(
+            ["say", "-v", voice, "-o", path, "--file-format=WAVE", f"--data-format=LEI16@{PLAY_RATE}"],
+            input=text, text=True, capture_output=True, timeout=30, check=True,
+        )
+        with open(path, "rb") as f:
+            data = f.read()
+        if len(data) <= 44:
+            raise RuntimeError("the Mac voice made no sound")
+        return data
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _engine() -> str:
+    engine = settings.voice_engine
+    if engine not in ("mac", "edge"):
+        engine = "mac" if IS_MAC else "edge"
+    if engine == "mac" and not IS_MAC:
+        engine = "edge"
+    return engine
+
+
 # Short lines ("Next one.", "Opening Spotify.") are kept on disk, so saying them
 # again is instant instead of waiting for the voice service.
 _CACHE_MAX_CHARS = 80
@@ -119,8 +213,25 @@ def synthesize(text: str, spanish: bool | None = None) -> bytes:
             log.warning("ElevenLabs failed, using backup voice: %s", exc)
     if spanish is None:
         spanish = is_spanish(text)
+    if _engine() == "mac":
+        try:
+            mac = pick_mac_voice(spanish)
+            if mac:
+                return _cached(f"mac|{mac}", text, lambda: _mac_say(text, mac))
+            log.warning("No %s Mac voice installed; using the online voice", "Spanish" if spanish else "English")
+        except Exception as exc:
+            log.warning("Mac voice failed, using the online voice: %s", exc)
     voice = settings.edge_voice_es if spanish else settings.edge_voice
-    return _cached(f"edge|{voice}", text, lambda: _edge(text, voice))
+    try:
+        return _cached(f"edge|{voice}", text, lambda: _edge(text, voice))
+    except Exception as exc:
+        if not IS_MAC:
+            raise
+        log.warning("Online voice failed, using the Mac voice: %s", exc)
+        mac = pick_mac_voice(spanish) or pick_mac_voice(not spanish)
+        if not mac:
+            raise
+        return _mac_say(text, mac)
 
 
 def warm_up(lines: list[str]) -> None:
