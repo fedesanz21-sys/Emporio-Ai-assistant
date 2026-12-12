@@ -103,14 +103,16 @@ Without this, "play music" opens Spotify and presses play, and a specific song o
 - To have him start every time you log in, double-click **`start_at_login.command`** once (macOS asks to let Terminal control System Events: click OK). To undo, run `stop_at_login.command`.
 - Run **`check.command`** any time to see if everything is connected and which microphone he's using.
 
-### Updating from an earlier version
-Download the new zip, then paste this in Terminal. It copies the new files over your old folder and never touches your settings (your AI key), sign-ins or memory:
+### Updating
+Double-click **`update.command`**. It downloads the newest version from GitHub and keeps your settings (your AI key), sign-ins and memory. If Emporio was open, it starts him again.
+
+If your Emporio folder doesn't have `update.command` yet, paste this in Terminal once:
 ```
-cd ~/Downloads && rm -rf /tmp/emp && mkdir /tmp/emp && Z="$(ls -t Emporio-v3-mac*.zip 2>/dev/null | head -1)"; if [ -n "$Z" ]; then unzip -q "$Z" -d /tmp/emp; else F="$(ls -t */set_focus_playlist.command 2>/dev/null | head -1)"; [ -n "$F" ] && cp -R "$(dirname "$F")" /tmp/emp/emporio; fi; if [ -f /tmp/emp/emporio/set_focus_playlist.command ]; then rm -rf /tmp/emp/emporio/.env /tmp/emp/emporio/data /tmp/emp/emporio/.venv && cp -R /tmp/emp/emporio/. ~/emporio/ && cd ~/emporio && xattr -dr com.apple.quarantine . ; ./setup.command; else echo "New Emporio not found in Downloads. Download the zip again."; fi
+cd ~/emporio && curl -fsSL https://raw.githubusercontent.com/fedesanz21-sys/Emporio-Ai-assistant/main/update.command -o update.command && chmod +x update.command && ./update.command
 ```
 
 ### Windows
-Emporio still runs on Windows too: the same steps, with the scripts in the **`windows`** folder (`setup.bat`, `run.bat`, `connect_google.bat`, `start_with_windows.bat` and so on). Install Python from https://www.python.org/downloads/windows/ and tick **"Add python.exe to PATH"**.
+Emporio still runs on Windows too: the same steps, with the scripts in the **`windows`** folder (`setup.bat`, `run.bat`, `update.bat`, `connect_google.bat`, `start_with_windows.bat` and so on). Install Python from https://www.python.org/downloads/windows/ and tick **"Add python.exe to PATH"**.
 
 ## Using the app
 - **Mic on / Mic off**: turns listening on or off.

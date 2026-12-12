@@ -332,3 +332,27 @@ def test_non_streaming_when_no_listener(keys, monkeypatch):
     b, sent = make(monkeypatch, [answer("plain")])
     assert b.respond("hey") == "plain"
     assert "stream" not in sent[0]["body"]
+
+
+def test_warm_opens_the_connection_once(keys, monkeypatch):
+    import threading as th
+
+    b = fb.FreeBrain()
+    calls = []
+    done = th.Event()
+
+    class R:
+        def close(self):
+            done.set()
+
+    def get(url, params=None, headers=None, timeout=None):
+        calls.append((url, headers))
+        return R()
+
+    monkeypatch.setattr(b.session, "get", get)
+    b.warm()
+    assert done.wait(2)
+    b.warm()  # again right away: skipped
+    assert len(calls) == 1
+    assert calls[0][0].startswith("https://generativelanguage.googleapis.com/")
+    assert calls[0][1] == {"x-goog-api-key": "g-key"}

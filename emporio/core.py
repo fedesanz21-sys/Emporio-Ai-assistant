@@ -113,6 +113,7 @@ class Emporio:
             on_heard=self._on_heard,
             on_state=self._set_state_from_ears,
             on_mic_blocked=self._mic_blocked,
+            on_speech_begin=self._warm_brain,
         )
         self.ears.start()
         self.ears.ready.wait(timeout=600)
@@ -194,6 +195,10 @@ class Emporio:
         if addressed:
             self.submit(text, language=language, audio=audio)
 
+    def _warm_brain(self) -> None:
+        if self.brain is not None and hasattr(self.brain, "warm"):
+            self.brain.warm()
+
     def _on_tool(self, name: str, args: dict[str, Any]) -> None:
         self.broadcast({"type": "tool", "name": name, "args": args})
         if name in {"check_email", "read_email", "check_homework"}:
@@ -251,10 +256,23 @@ class Emporio:
         self._set_state("thinking")
         first = {"done": False}
 
+        marks = {"text": 0.0}
+        voice_end = self.ears.last_voice_at if self.ears else 0.0
+        transcribe = self.ears.last_transcribe_s if self.ears else 0.0
+
         def on_start(env: list[float], seconds: float) -> None:
             if not first["done"]:
                 first["done"] = True
-                log.info("Started talking %.2fs after you finished", time.time() - started)
+                now = time.time()
+                log.info("Started talking %.2fs after you finished", now - started)
+                if voice_end and started - voice_end < 30:
+                    first_text = (marks["text"] - started) if marks["text"] else 0.0
+                    log.info(
+                        "SPEED: total %.2fs from your last word to his voice = waiting for you to "
+                        "finish %.2fs + transcribe %.2fs + Gemini first words %.2fs + voice %.2fs",
+                        now - voice_end, max(0.0, started - voice_end - transcribe), transcribe,
+                        first_text, (now - marks["text"]) if marks["text"] else 0.0,
+                    )
                 self._set_state("speaking")
             self._on_speech_start(env, seconds)
 
@@ -263,7 +281,13 @@ class Emporio:
         reply = ""
         try:
             stream = TextStream(speaker.add)
-            reply = self.brain.respond(text, language, audio, on_text=stream.feed)
+
+            def feed(delta: str) -> None:
+                if not marks["text"] and delta.strip():
+                    marks["text"] = time.time()
+                stream.feed(delta)
+
+            reply = self.brain.respond(text, language, audio, on_text=feed)
             stream.close()
             if not speaker.said_anything:
                 from .voice import split_sentences

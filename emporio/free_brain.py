@@ -222,7 +222,29 @@ class FreeBrain:
         self._on_text: Callable[[str], None] | None = None  # streaming listener for this turn
         self._emitted = False
         self.session = requests.Session()
+        self._warmed = 0.0
         self._reset()
+
+    def warm(self) -> None:
+        """Open the connection to Gemini while he's still talking, so the real request
+        doesn't pay for the handshake. Free: it only lists one model."""
+        route = next((r for r in self.routes if r.provider == "gemini"), None)
+        if route is None or time.time() - self._warmed < 20:
+            return
+        self._warmed = time.time()
+
+        def run() -> None:
+            try:
+                self.session.get(
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    params={"pageSize": 1},
+                    headers={"x-goog-api-key": route.key},
+                    timeout=5,
+                ).close()
+            except Exception:
+                log.debug("Warm-up request failed", exc_info=True)
+
+        threading.Thread(target=run, name="brain-warm", daemon=True).start()
 
     def _reset(self) -> None:
         self.messages: list[dict[str, Any]] = []

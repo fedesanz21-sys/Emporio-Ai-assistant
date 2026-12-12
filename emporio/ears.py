@@ -56,6 +56,7 @@ class Ears:
         on_heard: Callable[..., None],
         on_state: Callable[[str], None],
         on_mic_blocked: Callable[[bool], None] | None = None,
+        on_speech_begin: Callable[[], None] | None = None,
     ):
         """on_heard(text, addressed, language): addressed=True when the name was said or
         we're inside the follow-up window. on_state('listening'|'hearing'|'muted')."""
@@ -73,6 +74,10 @@ class Ears:
         # macOS gives an app pure digital silence (not an error) when it has no
         # microphone permission, so watch for that and tell the user how to fix it.
         self.on_mic_blocked = on_mic_blocked
+        # Called the moment someone starts talking, to get things ready early.
+        self.on_speech_begin = on_speech_begin
+        self.last_voice_at = 0.0  # when the last loud frame arrived
+        self.last_transcribe_s = 0.0
         self._zero_frames = 0
         self.mic_blocked = False
 
@@ -183,13 +188,20 @@ class Ears:
                     in_speech, voiced, silent = True, 1, 0
                     speech = list(pre_roll)
                     self._speech_started = time.time()
+                    self.last_voice_at = self._speech_started
                     self.on_state("hearing")
+                    if self.on_speech_begin:
+                        try:
+                            self.on_speech_begin()
+                        except Exception:
+                            log.debug("speech-begin hook failed", exc_info=True)
                 continue
 
             speech.append(frame)
             if loud:
                 voiced += 1
                 silent = 0
+                self.last_voice_at = time.time()
             else:
                 silent += 1
 
@@ -236,7 +248,8 @@ class Ears:
         except Exception:
             log.exception("Transcription failed")
             return
-        log.info("Transcribed %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, time.time() - started)
+        self.last_transcribe_s = time.time() - started
+        log.info("Transcribed %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, self.last_transcribe_s)
         if not text or len(_normalize(text).strip()) < 2:
             return
         addressed = find_wake(text, settings.wake_words) or follow_up
