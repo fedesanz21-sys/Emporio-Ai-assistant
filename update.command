@@ -15,7 +15,8 @@ echo "  EMPORIO  |  Update"
 echo "  ------------------"
 echo
 TMP="$(mktemp -d /tmp/emporio-update.XXXXXX)" || exit 1
-trap 'rm -rf "$TMP" "$0"' EXIT
+# Clean up the download, and the temporary copy of this file (never the real one).
+trap 'rm -rf "$TMP"; case "$0" in /tmp/emporio-updater.*) rm -f "$0" ;; esac' EXIT
 echo "  Downloading the newest version..."
 if ! curl -fsSL --retry 2 -o "$TMP/new.zip" "https://codeload.github.com/$REPO/zip/refs/heads/$BRANCH"; then
   echo "  Couldn't download it. Check your internet (and that the GitHub repo is public)."
