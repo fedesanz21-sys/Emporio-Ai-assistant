@@ -167,11 +167,11 @@
     }
   }
 
-  window.addEventListener("mousemove", (e) => {
+  window.addEventListener("pointermove", (e) => {
     mouse.x = e.clientX; mouse.y = e.clientY;
     mouse.seen = (performance.now() - start) / 1000;
   }, { passive: true });
-  window.addEventListener("mousedown", (e) => {
+  window.addEventListener("pointerdown", (e) => {
     if (!active) return;
     ripples.push({ x: e.clientX, y: e.clientY, t0: (performance.now() - start) / 1000 });
   }, { passive: true });

@@ -167,5 +167,16 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 - `emporio/ui/`: the app's design
 - `data/`: your sign-ins, memory and logs (private, stays on your Mac)
 
-## Website
-`website/` is a small showcase page for Emporio (plain HTML, no build). To put it online with Vercel: **Add New → Project**, import this repo, and deploy. `vercel.json` already tells Vercel to serve the `website` folder. The assistant itself runs on your Mac, not on Vercel.
+## Emporio on your phone
+`web/` is Emporio as a phone app (a web app you add to your Home Screen), and `api/chat.js` is its brain, which runs on Vercel. Tap the orb and talk, or type. He answers out loud, with the same four themes. On the phone he can chat, check the weather, open Spotify (Lock In included), switch themes and remember things. Opening apps on your Mac, Gmail and Classroom stay in the Mac version.
+
+**Put it online (once):**
+1. On vercel.com: **Add New → Project**, import this repo, click **Deploy**.
+2. In the project: **Settings → Environment Variables**, add:
+   - `GEMINI_API_KEY`: your free key from https://aistudio.google.com/apikey
+   - `EMPORIO_PASSCODE`: a passcode you choose (stops strangers from using your key)
+   - optional: `FOCUS_PLAYLIST_LINK` (your Lock In playlist link), `EMPORIO_USER_NAME`, `EMPORIO_CITY`, `EMPORIO_LATITUDE`, `EMPORIO_LONGITUDE`
+3. **Deployments → ⋯ → Redeploy**, so the new settings are used.
+4. On the phone, open your Vercel link (like `emporio-ai-assistant.vercel.app`), enter the passcode, then Safari's **Share → Add to Home Screen** (Android Chrome: **⋮ → Install app**).
+
+Tests for the phone brain: `node --test tests_web/*.test.js`.
