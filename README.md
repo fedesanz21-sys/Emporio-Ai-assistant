@@ -1,0 +1,168 @@
+# Emporio
+
+Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo Emporio, I'm back"**, and he answers out loud. He opens and closes apps, plays music, reads your Gmail, tracks your Classroom homework, shows the weather, charts your investments, keeps your projects organized and checks on your Mac. Choose between four looks, including a live star map of the sky over Madrid and an animated red and black one. His brain runs on Google's free Gemini, so it costs nothing.
+
+## What he can do
+
+| Say something like | What happens |
+|---|---|
+| "Hey Emporio, I'm back." | He greets you by name. |
+| "Yo Emporio, I'm back. Turn on Spotify and let's get to work." | He greets you, opens Spotify and starts the music. |
+| "Emporio, what new messages do I have?" | He sums up your unread Gmail. |
+| "Emporio, read me the one from my teacher." | He reads that email. |
+| "Emporio, do I have any homework today?" | He checks Google Classroom and says what's due. |
+| "Emporio, open Discord." / "open YouTube" | He opens the app, or the website. |
+| "Emporio, next song." / "turn it down" / "pause" | He controls the music and the volume. |
+| "Emporio, what's playing?" | He tells you the song. |
+| "Emporio, close Discord." | He closes it (politely, so nothing unsaved is lost). |
+| "Emporio, play Blinding Lights." | He plays it (needs Spotify Premium setup, see below). |
+| "Emporio, what's the weather like?" / "¿Va a llover mañana?" | Weather now and the next days. |
+| "Emporio, how are my investments doing?" | A page with live price charts pops up, and he sums it up. |
+| "Emporio, I own 0.1 Bitcoin." / "Watch Tesla for me." | He saves it to your investments list. |
+| "Emporio, show me Ethereum over the last year." | Charts for anything, saved or not. |
+| "Emporio, what should I work on today?" | He opens your projects board and suggests the next step. |
+| "Emporio, add a project: history essay, due Friday." | He adds it to your board. |
+| "Emporio, how's my Mac doing?" | CPU, memory, disk, battery and what's using the most. |
+| "Emporio, switch to space mode." / "crimson mode" | Changes the theme. |
+| "Emporio, concentrate mode." / "modo concentración" | Switches to the Midnight theme and plays your **Lock In** playlist on Spotify. |
+| "Emporio, close that." | Closes the investments or projects page. |
+| "Emporio, remember I have football on Tuesdays." | He remembers it for future conversations. |
+
+**Instant commands.** Simple things happen right away, without waiting for the AI: "open Spotify", "close Discord", "next song", "pause", "turn it up", "play some music", "space mode", "concentrate mode", and the same in Spanish ("abre Chrome", "siguiente canción", "baja el volumen", "pon música", "modo espacio"). Everything else goes to Gemini, which also listens to your actual recording, so he understands names and mixed English and Spanish well even though the speech recognition on your Mac is the fast, light one.
+
+**Fast replies.** The moment he hears his name you get a short sound so you know he caught it. Gemini's answer is spoken as it arrives: he starts talking after the first sentence instead of waiting for the whole reply. `run_debug.command` shows the timings ("Started talking … after you finished").
+
+He understands English and Spanish and answers in the language you spoke. Right after he talks, you have 8 seconds to answer without saying his name again.
+
+When new homework shows up in Classroom or a new important email arrives, he tells you out loud (silently between 23:00 and 8:00; it still shows on screen).
+
+## Themes
+Click **Theme** at the bottom right (or ask him):
+- **Gold**: black and champagne gold.
+- **Midnight**: all black with a blue orb.
+- **Crimson**: red and black, with a living honeycomb pattern. Waves of light run across it by themselves, the cells glow around your cursor, and a click sends out a ripple.
+- **Space**: the real sky over your city right now, with stars, constellations, the Moon and planets in their true positions. It updates as the night goes on. Hover over a star, planet or constellation line to see its name, what kind of star it is, how far away it is, and a fun fact. Stars are drawn even in daytime, as if the sky were dark.
+
+**Privacy:** the microphone is processed on your Mac. Nothing is sent anywhere unless the sentence has "Emporio" in it (or it's your reply right after he talks). The **Mic** button in the app turns the microphone off completely.
+
+## Setup on your Mac (about 15 minutes, once)
+
+### 1. Install Python
+Go to https://www.python.org/downloads/macos/, download the **macOS 64-bit universal2 installer** for the newest **Python 3.13**, and install it (just keep clicking Continue). If you use Homebrew, `brew install python@3.13` works too.
+
+### 2. Unzip Emporio and let your Mac open it
+1. Unzip the download and move the `emporio` folder somewhere it can stay, for example your home folder (`/Users/<you>/emporio`). Don't run it from inside the zip.
+2. macOS blocks scripts downloaded from the internet the first time. The easiest fix: open **Terminal** (Cmd+Space, type Terminal), then paste this and press Enter (change the path if you put the folder elsewhere):
+   ```
+   cd ~/emporio && xattr -dr com.apple.quarantine . && ./setup.command
+   ```
+   That unblocks the folder and starts the setup in one go.
+   Without Terminal: right-click **`setup.command`** → **Open** → **Open**. If macOS only offers "Move to Trash", go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to setup.command.
+
+### 3. Install Emporio
+`setup.command` installs everything and downloads the speech model. The first time takes a few minutes.
+At the end it asks for Emporio's **free brain key** (Google Gemini). Your browser opens Google AI Studio: sign in with your Google account, click **Create API key**, click the copy button, go back to the Terminal window, press **Cmd+V** and **Enter**. It's free, no card needed. You can run **`set_ai_key.command`** any time to change the key.
+
+Finder hides files whose names start with a dot, so you won't see `.env` in the folder. Double-click **`edit_settings.command`** whenever you want to change a setting (or press **Cmd+Shift+.** in Finder to show hidden files).
+
+### 4. Connect Gmail and Classroom
+Google makes every personal app create its own "client". It's free.
+
+1. Go to https://console.cloud.google.com and create a project called **Emporio**.
+2. Open **APIs & Services → Library**. Search for and **Enable**: **Gmail API** and **Google Classroom API**.
+3. Open **Google Auth Platform** (or **OAuth consent screen**) and click **Get started**:
+   - App name: `Emporio`, support email: your email.
+   - Audience: **External**.
+   - Under **Audience → Test users**, add your Gmail address (and your school address if Classroom is on a school account).
+4. Open **Clients → Create client**. Type: **Desktop app**. Name: `Emporio`. Click **Create**, then **Download JSON**.
+5. Rename the downloaded file to **`credentials.json`** and put it in the Emporio folder (next to `run.command`). If your Mac hides extensions, make sure it isn't called `credentials.json.json`.
+6. Double-click **`connect_google.command`** and sign in. Google will say it hasn't verified the app: click **Continue**. It's your own app, so this is expected.
+
+**Is your Classroom on a school account** (different from your Gmail)? Also run **`connect_school_account.command`** and sign in with the school account.
+Some schools block outside apps from reading Classroom. If Emporio says Classroom access was denied, that's the school's setting, not a bug.
+
+**If Google makes you sign in again every week:** that's the "Testing" mode. In **Google Auth Platform → Audience**, click **Publish app**. You'll still see the "unverified" warning when you sign in, which is fine for your own use.
+
+### 5. (Optional) A premium voice
+Emporio talks with a free Microsoft voice out of the box. For a more lifelike voice, add your ElevenLabs key and a voice ID to `.env` (`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`).
+
+### 6. (Optional) Play any song by voice
+Without this, "play music" opens Spotify and presses play, and a specific song opens Spotify's search. To let him play exactly what you ask for, you need **Spotify Premium** (Spotify's rule) and a free Spotify developer app:
+1. Go to https://developer.spotify.com/dashboard, sign in, and click **Create app**.
+2. Name: `Emporio`. Description: `My assistant`. **Redirect URI**: `http://127.0.0.1:8888/callback` (click **Add**). Under APIs, tick **Web API**. Accept the terms and **Save**.
+3. Open the app's **Settings**, copy the **Client ID**, and paste it after `SPOTIFY_CLIENT_ID=` in `.env` (use `edit_settings.command`).
+4. Double-click **`connect_spotify.command`** and click **Agree**.
+
+### 7. Concentrate mode playlist
+"Emporio, concentrate mode" plays your **Lock In** playlist. The simplest way to point him at it: double-click **`set_focus_playlist.command`**, then in Spotify open Lock In, click the three dots under its name, **Share → Copy link to playlist**, and paste the link. This works with free Spotify. (If you did step 6, he can also find the playlist by its name; run `connect_spotify.command` once more so he's allowed to see your playlists.)
+
+### 8. Start him
+- Double-click **`run.command`**. A Terminal window flashes up (you can close it), the Emporio window opens and he says hello.
+- **Allow the microphone** when macOS asks ("Terminal would like to access the microphone"). Emporio is started from Terminal, so the permission is listed under Terminal. If you clicked Don't Allow, turn it on in **System Settings → Privacy & Security → Microphone → Terminal**, then start Emporio again. He also tells you on screen if the Mac is blocking the mic.
+- The first time he controls Spotify, Music or quits an app, macOS asks **"Terminal wants to control …"**. Click **OK**. These are listed under **Privacy & Security → Automation** if you change your mind.
+- To have him start every time you log in, double-click **`start_at_login.command`** once (macOS asks to let Terminal control System Events: click OK). To undo, run `stop_at_login.command`.
+- Run **`check.command`** any time to see if everything is connected and which microphone he's using.
+
+### Updating from an earlier version
+Download the new zip, then paste this in Terminal. It copies the new files over your old folder and never touches your settings (your AI key), sign-ins or memory:
+```
+cd ~/Downloads && rm -rf /tmp/emp && mkdir /tmp/emp && Z="$(ls -t Emporio-v3-mac*.zip 2>/dev/null | head -1)"; if [ -n "$Z" ]; then unzip -q "$Z" -d /tmp/emp; else F="$(ls -t */set_focus_playlist.command 2>/dev/null | head -1)"; [ -n "$F" ] && cp -R "$(dirname "$F")" /tmp/emp/emporio; fi; if [ -f /tmp/emp/emporio/set_focus_playlist.command ]; then rm -rf /tmp/emp/emporio/.env /tmp/emp/emporio/data /tmp/emp/emporio/.venv && cp -R /tmp/emp/emporio/. ~/emporio/ && cd ~/emporio && xattr -dr com.apple.quarantine . ; ./setup.command; else echo "New Emporio not found in Downloads. Download the zip again."; fi
+```
+
+### Windows
+Emporio still runs on Windows too: the same steps, with the scripts in the **`windows`** folder (`setup.bat`, `run.bat`, `connect_google.bat`, `start_with_windows.bat` and so on). Install Python from https://www.python.org/downloads/windows/ and tick **"Add python.exe to PATH"**.
+
+## Using the app
+- **Mic on / Mic off**: turns listening on or off.
+- **Theme**: Gold, Midnight, Space or Crimson.
+- **Stop** (or the Esc key): makes him stop talking.
+- Type in the box if you don't want to talk.
+- **Green dot** (or F11): full screen. The red and yellow dots at the top left close and minimize, like any Mac app.
+- The top right shows whether the mic, his brain and Google are connected. Hover over **Brain** to see which AI he's using.
+
+## Tuning (in `.env`)
+| Setting | What it does |
+|---|---|
+| `MIC_SENSITIVITY` | Raise to 4 or 5 if he reacts to background noise; lower to 2 if he misses you. |
+| `MIC_DEVICE` | Pick a specific microphone by its number from `check.command`. |
+| `WHISPER_MODEL` | `base` is the default and fastest. With Gemini he also listens to your actual recording, so it stays accurate. `small` or `medium` transcribe better on their own but make him slower. |
+| `EMPORIO_LANGUAGE` | `auto` (English and Spanish), or `en` / `es` to lock one. |
+| `CLAUDE_EFFORT` | `low` replies fastest. `medium` thinks harder. |
+| `EDGE_TTS_VOICE` | The free voice. Try `en-GB-RyanNeural` (British) or `es-AR-TomasNeural` (Argentine Spanish). |
+| `FOLLOW_UP_SECONDS` | How long he keeps listening after he talks. |
+| `EDGE_TTS_VOICE_ES` | The free voice for Spanish replies. |
+| `EMPORIO_CITY`, `EMPORIO_LATITUDE`, `EMPORIO_LONGITUDE` | Your location, for the weather and the sky. Madrid by default. |
+| `EMPORIO_CURRENCY` | Currency for crypto prices (EUR by default). |
+| `ANNOUNCE_HOMEWORK`, `ANNOUNCE_EMAIL` | Set to `false` if you don't want spoken alerts. |
+| `QUIET_HOURS` | When he stays silent about alerts, like `23-8`. |
+| `FOCUS_PLAYLIST`, `FOCUS_THEME` | What concentrate mode plays and switches to (`Lock In` and `midnight`). |
+| `ACK_SOUND` | The short sound when he hears his name. `false` turns it off. |
+
+## Good to know
+- **Spotify:** "turn on Spotify" opens it and presses play. For a specific song or artist, he opens Spotify's search for it, and you tap the result. Spotify only lets apps start a specific song through its Premium API, which can be added later.
+- **Email** is read-only. He can't send or delete anything.
+- **Your Claude projects:** claude.ai doesn't let other apps read your projects, so Emporio keeps his own Projects board that you manage by voice. You can link each one to its claude.ai page ("Emporio, link my essay project to …"), and "open my essay project" opens it.
+- **Investments:** prices come from Yahoo Finance's public data, with CoinGecko as a backup for crypto. No account needed. They can be a few minutes delayed, and he shows numbers but never gives buy or sell advice. Your list is saved in `data/investments.json`.
+- **Weather** comes from Open-Meteo, free with no account.
+- **Closing apps:** he quits the app like pressing Cmd+Q, so apps can ask you to save. Only music and chat apps (Spotify, Discord, Steam) are force-quit if they don't listen. He never quits Finder or Terminal.
+- **His brain is free:** Emporio thinks with Google's Gemini on its free tier. Free means limits: if you talk to him nonstop he may say he's hit his free limit, and a minute later he's back. Daily limits reset every morning (around 9:00 in Spain). On the free tier Google may use what you say to improve its products, so don't tell him passwords.
+- **More free brain power (optional):** add a free Groq key too (https://console.groq.com/keys, paste it after `GROQ_API_KEY=` with `edit_settings.command`). When Gemini is busy, Groq answers instead.
+- **If Google says its free tier isn't available in your country:** Google's terms say people in the EU may only use the paid Gemini service, and Google could start blocking the free one there. If that happens, Emporio tells you, and the free Groq key above keeps him working.
+- **Claude (paid, optional):** set `BRAIN_PROVIDER=claude` and put a Claude key with credit in `ANTHROPIC_API_KEY`. Usually a few cents a day.
+- **Problems?** Run `run_debug.command` to see live logs, or open `data/emporio.log`. It also shows how long each step took ("Transcribed … in", "AI answered in", "Voice ready in").
+- **Quit Emporio:** click the red dot, or press Cmd+Q in his window.
+
+## Files
+- `emporio/ears.py`: always-on listening and wake word
+- `emporio/brain.py`: his personality, his tools, and the Claude brain
+- `emporio/free_brain.py`: the free Gemini / Groq brain
+- `emporio/voice.py`: text to speech
+- `emporio/mac_control.py`: Mac apps, Spotify, Music and volume (AppleScript)
+- `emporio/pc_control.py`: Windows apps and media keys, PC status, websites
+- `emporio/google_services.py`: Gmail and Classroom
+- `emporio/weather.py`, `emporio/investments.py`, `emporio/projects.py`, `emporio/spotify.py`: the v2 features
+- `emporio/quick.py`: instant commands; `emporio/focus.py`: concentrate mode
+- `emporio/ui/crimson.js`: the animated Crimson background
+- `emporio/ui/sky.js`: the live sky (star data from the d3-celestial project, BSD license, see `ui/SKY-DATA-LICENSE.txt`)
+- `emporio/ui/`: the app's design
+- `data/`: your sign-ins, memory and logs (private, stays on your Mac)

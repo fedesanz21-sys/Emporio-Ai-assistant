@@ -1,0 +1,248 @@
+"""Always-on listening. Everything stays on the PC: audio is turned into text
+locally with Whisper, and only sentences that contain "Emporio" (or replies right
+after he speaks) are passed on."""
+
+from __future__ import annotations
+
+import difflib
+import logging
+import os
+import queue
+import re
+import threading
+import time
+import unicodedata
+from typing import Callable
+
+import numpy as np
+
+from .config import settings
+
+log = logging.getLogger("emporio.ears")
+
+SAMPLE_RATE = 16000
+FRAME = 480  # 30 ms
+_MIN_SPEECH_S = 0.35
+_BLOCKED_AFTER_S = 6.0  # this long of exact zeros means the OS is blocking the mic
+_END_SILENCE_S = 0.6  # this much quiet means you finished talking
+_MAX_UTTERANCE_S = 20.0
+_PRE_ROLL_FRAMES = 10  # keep 300 ms before speech starts so the first word isn't cut
+
+
+def _normalize(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9' ]+", " ", text)
+
+
+def find_wake(text: str, wake_words: list[str]) -> bool:
+    """True if the sentence addresses the assistant by name (fuzzy, accent-proof)."""
+    words = _normalize(text).split()
+    targets = [_normalize(w).strip() for w in wake_words]
+    candidates = words + [a + b for a, b in zip(words, words[1:])]  # "em porio"
+    for cand in candidates:
+        cand = cand.strip("'")
+        if len(cand) < 5:
+            continue
+        for t in targets:
+            if cand == t or difflib.SequenceMatcher(None, cand, t).ratio() >= 0.8:
+                return True
+    return False
+
+
+class Ears:
+    def __init__(
+        self,
+        on_heard: Callable[..., None],
+        on_state: Callable[[str], None],
+        on_mic_blocked: Callable[[bool], None] | None = None,
+    ):
+        """on_heard(text, addressed, language): addressed=True when the name was said or
+        we're inside the follow-up window. on_state('listening'|'hearing'|'muted')."""
+        self.on_heard = on_heard
+        self.on_state = on_state
+        self._frames: queue.Queue[np.ndarray] = queue.Queue(maxsize=2000)
+        self._paused = threading.Event()  # set while Emporio is talking
+        self.muted = False
+        self._follow_up_until = 0.0
+        self._speech_started = 0.0
+        self._stop = threading.Event()
+        self._model = None
+        self.ready = threading.Event()
+        self.error: str | None = None
+        # macOS gives an app pure digital silence (not an error) when it has no
+        # microphone permission, so watch for that and tell the user how to fix it.
+        self.on_mic_blocked = on_mic_blocked
+        self._zero_frames = 0
+        self.mic_blocked = False
+
+    # ------------------------------------------------------------ control
+
+    def pause(self) -> None:
+        self._paused.set()
+
+    def resume(self, follow_up: bool = True) -> None:
+        # Drop anything the mic caught while Emporio was speaking (his own voice).
+        while not self._frames.empty():
+            try:
+                self._frames.get_nowait()
+            except queue.Empty:
+                break
+        if follow_up:
+            self._follow_up_until = time.time() + settings.follow_up_seconds
+        self._paused.clear()
+
+    def set_muted(self, muted: bool) -> None:
+        self.muted = muted
+        self.on_state("muted" if muted else "listening")
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    # ------------------------------------------------------------- engine
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="ears", daemon=True).start()
+
+    def _load_model(self):
+        from faster_whisper import WhisperModel
+
+        compute = "int8" if settings.whisper_device == "cpu" else "float16"
+        log.info("Loading Whisper '%s' on %s", settings.whisper_model, settings.whisper_device)
+        return WhisperModel(
+            settings.whisper_model,
+            device=settings.whisper_device,
+            compute_type=compute,
+            cpu_threads=os.cpu_count() or 4,  # use every core: transcribing is the slow part
+        )
+
+    def _callback(self, indata, frames, time_info, status) -> None:  # audio thread
+        if self._paused.is_set() or self.muted:
+            return
+        try:
+            self._frames.put_nowait(indata[:, 0].copy())
+        except queue.Full:
+            pass
+
+    def _run(self) -> None:
+        try:
+            import sounddevice as sd
+
+            self._model = self._load_model()
+            device = settings.mic_device or None
+            if device and device.isdigit():
+                device = int(device)
+            stream = sd.InputStream(
+                samplerate=SAMPLE_RATE,
+                channels=1,
+                dtype="float32",
+                blocksize=FRAME,
+                device=device,
+                callback=self._callback,
+            )
+        except Exception as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+            log.exception("Microphone or Whisper failed to start")
+            self.ready.set()
+            return
+
+        with stream:
+            self.ready.set()
+            self.on_state("listening")
+            self._segment_loop()
+
+    def _segment_loop(self) -> None:
+        noise = 0.004  # running estimate of the room's background level (RMS)
+        pre_roll: list[np.ndarray] = []
+        speech: list[np.ndarray] = []
+        in_speech = False
+        voiced = 0
+        silent = 0
+        end_frames = int(_END_SILENCE_S * SAMPLE_RATE / FRAME)
+        max_frames = int(_MAX_UTTERANCE_S * SAMPLE_RATE / FRAME)
+
+        while not self._stop.is_set():
+            try:
+                frame = self._frames.get(timeout=0.5)
+            except queue.Empty:
+                if in_speech and self._paused.is_set():
+                    speech, in_speech = [], False
+                continue
+
+            self._watch_for_blocked_mic(frame)
+            rms = float(np.sqrt(np.mean(frame**2)) + 1e-9)
+            loud = rms > noise * settings.mic_sensitivity and rms > 0.006
+
+            if not in_speech:
+                # Adapt slowly to the room so fans or music don't count as speech.
+                noise = 0.98 * noise + 0.02 * min(rms, noise * 4)
+                pre_roll.append(frame)
+                if len(pre_roll) > _PRE_ROLL_FRAMES:
+                    pre_roll.pop(0)
+                if loud:
+                    in_speech, voiced, silent = True, 1, 0
+                    speech = list(pre_roll)
+                    self._speech_started = time.time()
+                    self.on_state("hearing")
+                continue
+
+            speech.append(frame)
+            if loud:
+                voiced += 1
+                silent = 0
+            else:
+                silent += 1
+
+            if silent >= end_frames or len(speech) >= max_frames:
+                in_speech = False
+                pre_roll = []
+                audio = np.concatenate(speech)
+                speech = []
+                if voiced * FRAME / SAMPLE_RATE >= _MIN_SPEECH_S:
+                    self._handle(audio)
+                if not self._paused.is_set() and not self.muted:
+                    self.on_state("listening")
+
+    def _watch_for_blocked_mic(self, frame: np.ndarray) -> None:
+        if np.any(frame):
+            self._zero_frames = 0
+            if self.mic_blocked:
+                self.mic_blocked = False
+                if self.on_mic_blocked:
+                    self.on_mic_blocked(False)
+            return
+        self._zero_frames += 1
+        if not self.mic_blocked and self._zero_frames * FRAME / SAMPLE_RATE >= _BLOCKED_AFTER_S:
+            self.mic_blocked = True
+            log.warning("Microphone gives only silence; permission is probably off")
+            if self.on_mic_blocked:
+                self.on_mic_blocked(True)
+
+    def _handle(self, audio: np.ndarray) -> None:
+        follow_up = self._speech_started < self._follow_up_until
+        lang = None if settings.language == "auto" else settings.language
+        started = time.time()
+        try:
+            segments, info = self._model.transcribe(
+                audio,
+                language=lang,
+                beam_size=1,
+                vad_filter=True,
+                condition_on_previous_text=False,
+                without_timestamps=True,
+                initial_prompt=f"{settings.assistant_name}, {settings.user_name}, Spotify, Gmail, Classroom.",
+            )
+            text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+        except Exception:
+            log.exception("Transcription failed")
+            return
+        log.info("Transcribed %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, time.time() - started)
+        if not text or len(_normalize(text).strip()) < 2:
+            return
+        addressed = find_wake(text, settings.wake_words) or follow_up
+        log.info("Heard (%s): %s", "to me" if addressed else "ignored", text)
+        if addressed:
+            self._follow_up_until = 0.0
+        # The recording goes along too: Gemini can listen to it directly, which is more
+        # accurate than the fast local transcript.
+        self.on_heard(text, addressed, getattr(info, "language", None), audio)

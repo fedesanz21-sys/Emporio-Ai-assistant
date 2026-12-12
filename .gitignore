@@ -1,0 +1,11 @@
+# Private: settings, keys, sign-ins, memory
+.env
+data/
+credentials.json
+*token*.json
+# Local
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store

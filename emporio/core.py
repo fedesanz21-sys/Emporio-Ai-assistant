@@ -1,0 +1,496 @@
+"""Ties ears, brain, voice and the UI together."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import queue
+import random
+import sys
+import threading
+import time
+from datetime import datetime
+from typing import Any
+
+from . import bus
+from . import google_services as google
+from . import weather
+from .config import settings
+
+log = logging.getLogger("emporio.core")
+
+_WIDGET_REFRESH_S = 5 * 60
+_WEATHER_REFRESH_S = 20 * 60
+THEMES = ("gold", "midnight", "space", "crimson")
+
+# Startup lines by time of day. {u} is the user's name.
+_GREETINGS = {
+    "morning": [
+        "Morning, {u}. Emporio's online and ready.",
+        "Good morning, {u}. Let's make today count.",
+        "Rise and shine, {u}. I'm up and running.",
+    ],
+    "afternoon": [
+        "Good afternoon, {u}. Emporio's online.",
+        "Yo {u}, I'm up. What are we getting into?",
+        "Afternoon, {u}. Systems are good, ready when you are.",
+    ],
+    "evening": [
+        "Good evening, {u}. Emporio's online.",
+        "Evening, {u}. Everything's running smooth.",
+        "Hey {u}, I'm back up. Let's wrap the day strong.",
+    ],
+    "night": [
+        "Hey {u}, how you doing? Ready for some late-night missions?",
+        "Night shift, {u}? I'm online.",
+        "Up late, {u}? Emporio's here with you.",
+    ],
+}
+
+
+def day_part(hour: int) -> str:
+    if 5 <= hour < 12:
+        return "morning"
+    if 12 <= hour < 19:
+        return "afternoon"
+    if 19 <= hour < 23:
+        return "evening"
+    return "night"
+_HISTORY = 30
+
+
+class Emporio:
+    def __init__(self) -> None:
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.clients: set[Any] = set()
+        self.state = "starting"
+        self.history: list[dict[str, Any]] = []
+        self.widgets: dict[str, Any] = {}
+        self.health: dict[str, Any] = {}
+        self._jobs: queue.Queue[tuple[str, str, str | None, Any]] = queue.Queue()
+        self._refresh_now = threading.Event()
+        self.theme = self._load_theme()
+        self.weather: dict[str, Any] = {}
+        self.panel: dict[str, Any] | None = None
+        bus.connect(self._from_tools)
+
+        from .voice import Voice
+
+        self.voice = Voice()
+        self.brain = None
+        self.ears = None
+
+    # ------------------------------------------------------------- startup
+
+    def start(self) -> None:
+        self.health = {
+            "claude": bool(settings.active_brain),
+            "brain": settings.active_brain,
+            "google": google.is_connected(),
+            "voice": "ElevenLabs" if settings.elevenlabs_api_key and settings.elevenlabs_voice_id else "Microsoft neural",
+            "mic": "starting",
+        }
+        try:
+            from .brain import brain_label, make_brain
+
+            self.brain = make_brain(on_tool=self._on_tool)
+            log.info("Brain: %s", brain_label())
+        except Exception as exc:
+            log.exception("Brain failed to start")
+            self.health["claude"] = False
+            self.health["claude_error"] = str(exc)
+
+        threading.Thread(target=self._worker, name="worker", daemon=True).start()
+        threading.Thread(target=self._widget_loop, name="widgets", daemon=True).start()
+        threading.Thread(target=self._weather_loop, name="weather", daemon=True).start()
+        threading.Thread(target=self._start_ears, name="ears-boot", daemon=True).start()
+
+    def _start_ears(self) -> None:
+        from .ears import Ears
+
+        self.ears = Ears(
+            on_heard=self._on_heard,
+            on_state=self._set_state_from_ears,
+            on_mic_blocked=self._mic_blocked,
+        )
+        self.ears.start()
+        self.ears.ready.wait(timeout=600)
+        if self.ears.error:
+            self.health["mic"] = "error"
+            self.health["mic_error"] = self.ears.error
+            self._set_state("idle")
+        else:
+            self.health["mic"] = "on"
+        self.broadcast({"type": "health", "health": self.health})
+        if settings.startup_greeting:
+            self.submit(self._startup_line(), kind="say")
+        threading.Thread(target=self._warm_voice, name="voice-warmup", daemon=True).start()
+
+    def _warm_voice(self) -> None:
+        from .quick import common_lines
+        from .voice import warm_up
+
+        time.sleep(8)  # after the hello, so it doesn't slow that down
+        warm_up(common_lines())
+
+    def _mic_blocked(self, blocked: bool) -> None:
+        if blocked:
+            if sys.platform == "darwin":
+                hint = ("I can't hear anything. Allow the microphone: System Settings, "
+                        "Privacy & Security, Microphone, turn on Terminal, then restart me.")
+            else:
+                hint = "I can't hear anything. Check that the microphone is on and allowed."
+            self.health["mic"] = "error"
+            self.health["mic_error"] = hint
+            self.broadcast({"type": "notice", "text": hint})
+        else:
+            self.health["mic"] = "on"
+            self.health.pop("mic_error", None)
+        self.broadcast({"type": "health", "health": self.health})
+
+    def _startup_line(self) -> str:
+        if not self.health.get("claude"):
+            return f"Hey {settings.user_name}. I'm online, but I still need my AI key to think. Put a free Gemini key in the settings file."
+        lines = _GREETINGS[day_part(datetime.now().hour)]
+        return random.choice(lines).format(u=settings.user_name)
+
+    # --------------------------------------------------------------- theme
+
+    def _load_theme(self) -> str:
+        try:
+            theme = json.loads(settings.ui_state_file.read_text(encoding="utf-8")).get("theme")
+        except (FileNotFoundError, json.JSONDecodeError):
+            theme = None
+        return theme if theme in THEMES else "gold"
+
+    def set_theme(self, theme: str) -> None:
+        if theme not in THEMES:
+            return
+        self.theme = theme
+        settings.ui_state_file.write_text(json.dumps({"theme": theme}), encoding="utf-8")
+        self.broadcast({"type": "theme", "theme": theme})
+
+    def _from_tools(self, payload: dict[str, Any]) -> None:
+        if payload.get("type") == "theme":
+            self.set_theme(payload.get("theme", ""))
+            return
+        if payload.get("type") == "panel":
+            self.panel = payload if payload.get("panel") else None
+        if payload.get("type") == "projects_changed":
+            if self.panel and self.panel.get("panel") == "projects":
+                self.panel = {"type": "panel", "panel": "projects", "data": payload["data"]}
+                self.broadcast(self.panel)
+            return
+        self.broadcast(payload)
+
+    # --------------------------------------------------------------- input
+
+    def submit(self, text: str, kind: str = "ask", language: str | None = None, audio: Any = None) -> None:
+        """kind 'ask' sends to the brain; 'say' just speaks the text."""
+        self._jobs.put((kind, text, language, audio))
+
+    def _on_heard(self, text: str, addressed: bool, language: str | None = None, audio: Any = None) -> None:
+        if addressed:
+            self.submit(text, language=language, audio=audio)
+
+    def _on_tool(self, name: str, args: dict[str, Any]) -> None:
+        self.broadcast({"type": "tool", "name": name, "args": args})
+        if name in {"check_email", "read_email", "check_homework"}:
+            self._refresh_now.set()
+
+    # -------------------------------------------------------------- worker
+
+    def _worker(self) -> None:
+        while True:
+            kind, text, language, audio = self._jobs.get()
+            try:
+                self._handle(kind, text, language, audio)
+            except Exception:
+                log.exception("Failed handling %r", text)
+            finally:
+                if self.ears:
+                    self.ears.resume(follow_up=kind == "ask")
+                if not (self.ears and self.ears.muted):
+                    self._set_state("listening" if self.health.get("mic") == "on" else "idle")
+
+    def _handle(self, kind: str, text: str, language: str | None = None, audio: Any = None) -> None:
+        if self.ears:
+            self.ears.pause()
+        started = time.time()
+        if kind == "ask":
+            self._add_history("user", text)
+            reply = self._quick(text, language)
+            if reply is not None:
+                log.info("Instant command handled in %.2fs", time.time() - started)
+            elif not self.brain:
+                reply = "I can't think yet: my AI key is missing. Put a free Gemini key in the settings file and restart me."
+            elif getattr(self.brain, "streams", False):
+                self._answer_streaming(text, language, audio, started)
+                return
+            else:
+                self._set_state("thinking")
+                reply = self.brain.respond(text, language, audio)
+                log.info("AI answered in %.2fs", time.time() - started)
+        else:
+            reply = text
+        self._add_history("assistant", reply)
+        self._set_state("speaking")
+        try:
+            self.voice.speak(reply, on_start=self._on_speech_start)
+        except Exception:
+            log.exception("Speaking failed")
+            self.broadcast({"type": "notice", "text": "Voice output failed. Check the speakers."})
+
+    def _answer_streaming(self, text: str, language: str | None, audio: Any, started: float) -> None:
+        """Ask the AI and start talking as soon as its first sentence is written."""
+        from .voice import TextStream, chime, is_spanish
+
+        if settings.ack_sound:
+            chime()  # instant "got it" while the AI thinks
+        self._set_state("thinking")
+        first = {"done": False}
+
+        def on_start(env: list[float], seconds: float) -> None:
+            if not first["done"]:
+                first["done"] = True
+                log.info("Started talking %.2fs after you finished", time.time() - started)
+                self._set_state("speaking")
+            self._on_speech_start(env, seconds)
+
+        spanish = True if language == "es" else (False if language == "en" else is_spanish(text))
+        speaker = self.voice.stream(on_start=on_start, spanish=spanish)
+        reply = ""
+        try:
+            stream = TextStream(speaker.add)
+            reply = self.brain.respond(text, language, audio, on_text=stream.feed)
+            stream.close()
+            if not speaker.said_anything:
+                from .voice import split_sentences
+
+                for sentence in split_sentences(reply):
+                    speaker.add(sentence)
+            log.info("AI finished in %.2fs", time.time() - started)
+        finally:
+            shown = " ".join(speaker.spoken) or reply
+            self._add_history("assistant", shown)
+            speaker.finish()
+            if self.voice.failed:
+                self.broadcast({"type": "notice", "text": "Voice output failed. Check the speakers."})
+
+    def _quick(self, text: str, language: str | None) -> str | None:
+        """Do simple commands at once, without the AI. None means: ask the AI."""
+        from .quick import match
+        from .voice import is_spanish
+
+        found = match(text)
+        if not found:
+            return None
+        spanish = language == "es" or is_spanish(text)
+        self._on_tool(found.tool, found.args)
+        if found.background:
+            def work() -> None:
+                try:
+                    out = found.run()
+                except Exception as exc:
+                    out = f"ERROR: {exc}"
+                log.info("Instant %s: %s", found.tool, out)
+                if found.failed(out) or out.startswith("ERROR") or "isn't" in out or "may be" in out:
+                    self.broadcast({"type": "notice", "text": out.replace("ERROR: ", "")})
+
+            threading.Thread(target=work, name="instant", daemon=True).start()
+            reply = found.reply(spanish)
+        else:
+            try:
+                out = found.run()
+            except Exception:
+                log.exception("Instant command failed; asking the AI instead")
+                return None
+            log.info("Instant %s: %s", found.tool, out)
+            if found.failed(out):
+                reply = "No hay nada sonando ahora mismo." if spanish else out
+            else:
+                reply = found.reply(spanish)
+        if self.brain and hasattr(self.brain, "note"):
+            self.brain.note(text, reply)
+        return reply
+
+    def _on_speech_start(self, env: list[float], seconds: float) -> None:
+        self.broadcast({"type": "speech", "envelope": env, "rate": 30, "seconds": seconds})
+
+    # ------------------------------------------------------------- widgets
+
+    def _widget_loop(self) -> None:
+        while True:
+            try:
+                self.refresh_widgets()
+            except Exception:
+                log.exception("Widget refresh failed")
+            self._refresh_now.wait(timeout=_WIDGET_REFRESH_S)
+            self._refresh_now.clear()
+            time.sleep(1)
+
+    def _weather_loop(self) -> None:
+        while True:
+            try:
+                self.weather = weather.forecast(3)
+                self.broadcast({"type": "weather", "weather": self.weather})
+            except Exception as exc:
+                log.warning("Weather failed: %s", exc)
+            time.sleep(_WEATHER_REFRESH_S)
+
+    def refresh_widgets(self) -> None:
+        if not google.is_connected():
+            self.health["google"] = False
+            self.widgets = {"google": False}
+            self.broadcast({"type": "widgets", "widgets": self.widgets})
+            return
+        self.health["google"] = True
+        widgets: dict[str, Any] = {"google": True, "updated": datetime.now().strftime("%H:%M")}
+        alerts: list[str] = []
+        try:
+            mail = google.list_emails("is:unread in:inbox", 4)
+            widgets["mail"] = {
+                "unread": google.unread_count(),
+                "items": [
+                    {"from": e["from"], "subject": e["subject"]} for e in mail["emails"]
+                ],
+            }
+            if settings.announce_email:
+                fresh = google.list_emails("is:unread in:inbox category:primary newer_than:1d", 10)
+                alerts += self._new_alerts("mail", fresh["emails"], self._mail_alert)
+        except Exception as exc:
+            log.warning("Mail widget failed: %s", exc)
+            widgets["mail"] = {"error": str(exc)}
+        try:
+            hw = google.homework(7)
+            items = hw["overdue"] + hw["due_soon"]
+            widgets["homework"] = {
+                "overdue": len(hw["overdue"]),
+                "due_soon": len(hw["due_soon"]),
+                "items": [
+                    {
+                        "course": i["course"],
+                        "title": i["title"],
+                        "due": i["due_iso"],
+                        "overdue": i in hw["overdue"],
+                    }
+                    for i in items[:5]
+                ],
+            }
+            if settings.announce_homework:
+                alerts += self._new_alerts("homework", hw["due_soon"], self._homework_alert)
+        except Exception as exc:
+            log.warning("Homework widget failed: %s", exc)
+            widgets["homework"] = {"error": str(exc)}
+        self.widgets = widgets
+        self.broadcast({"type": "widgets", "widgets": widgets})
+        for line in alerts:
+            self._alert(line)
+
+    # -------------------------------------------------------------- alerts
+
+    def _load_seen(self) -> dict[str, list[str]]:
+        try:
+            return json.loads(settings.seen_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+
+    def _new_alerts(self, key: str, items: list[dict[str, Any]], fmt) -> list[str]:
+        """Lines for items not seen before. The first run only remembers, so a fresh
+        install doesn't read out a whole backlog."""
+        seen = self._load_seen()
+        first_run = key not in seen
+        known = set(seen.get(key, []))
+        new = [i for i in items if i["id"] not in known]
+        seen[key] = (list(known) + [i["id"] for i in new])[-500:]
+        settings.seen_file.write_text(json.dumps(seen), encoding="utf-8")
+        if first_run or not new:
+            return []
+        return [fmt(new)]
+
+    @staticmethod
+    def _mail_alert(new: list[dict[str, Any]]) -> str:
+        if len(new) == 1:
+            return f"Heads up, {settings.user_name}: new email from {new[0]['from']} about {new[0]['subject']}."
+        senders = ", ".join(dict.fromkeys(e["from"] for e in new[:3]))
+        return f"Heads up, {settings.user_name}: {len(new)} new emails, from {senders}."
+
+    @staticmethod
+    def _homework_alert(new: list[dict[str, Any]]) -> str:
+        if len(new) == 1:
+            h = new[0]
+            due = f", due {h['due_local']}" if h.get("due_local") else ""
+            return f"Heads up, {settings.user_name}: new homework in {h['course']}: {h['title']}{due}."
+        return f"Heads up, {settings.user_name}: {len(new)} new assignments in Classroom. Ask me for the details."
+
+    def _alert(self, line: str) -> None:
+        self.broadcast({"type": "notice", "text": line})
+        muted = bool(self.ears and self.ears.muted)
+        if muted or settings.is_quiet_time(datetime.now().hour):
+            self._add_history("assistant", line)
+            return
+        self.submit(line, kind="say")
+
+    # ----------------------------------------------------------- UI events
+
+    def _set_state_from_ears(self, state: str) -> None:
+        if self.state in {"thinking", "speaking"} and state != "muted":
+            return
+        self._set_state(state)
+
+    def _set_state(self, state: str) -> None:
+        self.state = state
+        self.broadcast({"type": "state", "state": state})
+
+    def _add_history(self, role: str, text: str) -> None:
+        entry = {"role": role, "text": text, "time": datetime.now().strftime("%H:%M")}
+        self.history = (self.history + [entry])[-_HISTORY:]
+        self.broadcast({"type": "message", **entry})
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "type": "snapshot",
+            "state": self.state,
+            "history": self.history,
+            "widgets": self.widgets,
+            "health": self.health,
+            "names": {"user": settings.user_name, "assistant": settings.assistant_name},
+            "muted": bool(self.ears and self.ears.muted),
+            "theme": self.theme,
+            "weather": self.weather,
+            "location": {
+                "city": settings.city,
+                "lat": settings.latitude,
+                "lon": settings.longitude,
+            },
+            "panel": self.panel,
+        }
+
+    def handle_ui(self, msg: dict[str, Any]) -> None:
+        kind = msg.get("type")
+        if kind == "text" and str(msg.get("text", "")).strip():
+            self.submit(str(msg["text"]).strip()[:2000])
+        elif kind == "mute" and self.ears:
+            self.ears.set_muted(bool(msg.get("muted")))
+        elif kind == "stop":
+            self.voice.stop()
+        elif kind == "refresh":
+            self._refresh_now.set()
+        elif kind == "theme":
+            self.set_theme(str(msg.get("theme", "")))
+        elif kind == "panel_closed":
+            self.panel = None
+
+    def broadcast(self, payload: dict[str, Any]) -> None:
+        if not self.loop or not self.clients:
+            return
+        data = json.dumps(payload, ensure_ascii=False, default=str)
+        for ws in list(self.clients):
+            asyncio.run_coroutine_threadsafe(self._send(ws, data), self.loop)
+
+    async def _send(self, ws: Any, data: str) -> None:
+        try:
+            await ws.send_text(data)
+        except Exception:
+            self.clients.discard(ws)

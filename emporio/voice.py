@@ -1,0 +1,421 @@
+"""Emporio's voice: ElevenLabs if a key is set, otherwise free Microsoft neural voices."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import queue
+import re
+import threading
+import time
+from typing import Callable
+
+import numpy as np
+import requests
+
+from .config import DATA_DIR, IS_MAC, settings
+
+log = logging.getLogger("emporio.voice")
+
+PLAY_RATE = 24000
+ENVELOPE_HZ = 30  # loudness samples per second sent to the orb
+
+
+def _clean_for_speech(text: str) -> str:
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"[*_#`>]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _elevenlabs(text: str) -> bytes:
+    resp = requests.post(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{settings.elevenlabs_voice_id}",
+        params={"output_format": "mp3_44100_128"},
+        headers={"xi-api-key": settings.elevenlabs_api_key, "accept": "audio/mpeg"},
+        json={"text": text, "model_id": settings.elevenlabs_model},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.content
+
+
+_SPANISH_HINTS = set(
+    "que de el la los las un una es en por para con no sí si muy pero tu tú tus mi te "
+    "hay tienes tengo está están hoy mañana ahora vale bueno qué cómo dónde cuándo también "
+    "tarea correo correos música buenos buenas días tardes noches hola".split()
+)
+_ENGLISH_HINTS = set(
+    "the and you your is are to of it what's what how good got today tomorrow now "
+    "music homework email emails hey yo back let's i'm you've have has with for".split()
+)
+
+
+def is_spanish(text: str) -> bool:
+    if re.search(r"[ñ¿¡]", text):
+        return True
+    words = re.findall(r"[a-záéíóúüñ']+", text.lower())
+    es = sum(w in _SPANISH_HINTS for w in words)
+    en = sum(w in _ENGLISH_HINTS for w in words)
+    return es > en
+
+
+def _edge(text: str, voice: str | None = None) -> bytes:
+    import edge_tts
+
+    voice = voice or (settings.edge_voice_es if is_spanish(text) else settings.edge_voice)
+
+    async def run() -> bytes:
+        audio = bytearray()
+        async for chunk in edge_tts.Communicate(text, voice).stream():
+            if chunk["type"] == "audio":
+                audio.extend(chunk["data"])
+        return bytes(audio)
+
+    return asyncio.run(run())
+
+
+# Short lines ("Next one.", "Opening Spotify.") are kept on disk, so saying them
+# again is instant instead of waiting for the voice service.
+_CACHE_MAX_CHARS = 80
+_CACHE_MAX_FILES = 400
+
+
+def _cache_path(engine: str, text: str):
+    import hashlib
+
+    key = hashlib.sha1(f"{engine}|{text}".encode("utf-8")).hexdigest()
+    return DATA_DIR / "voice_cache" / f"{key}.mp3"
+
+
+def _cached(engine: str, text: str, make: Callable[[], bytes]) -> bytes:
+    if len(text) > _CACHE_MAX_CHARS:
+        return make()
+    path = _cache_path(engine, text)
+    try:
+        return path.read_bytes()
+    except OSError:
+        pass
+    audio = make()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        files = list(path.parent.glob("*.mp3"))
+        if len(files) >= _CACHE_MAX_FILES:  # forget the oldest
+            for old in sorted(files, key=lambda f: f.stat().st_mtime)[: len(files) // 4]:
+                old.unlink(missing_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(audio)
+        tmp.replace(path)
+    except OSError:
+        log.debug("Couldn't cache voice line", exc_info=True)
+    return audio
+
+
+def synthesize(text: str, spanish: bool | None = None) -> bytes:
+    if settings.elevenlabs_api_key and settings.elevenlabs_voice_id:
+        try:
+            engine = f"11|{settings.elevenlabs_voice_id}|{settings.elevenlabs_model}"
+            return _cached(engine, text, lambda: _elevenlabs(text))
+        except Exception as exc:
+            log.warning("ElevenLabs failed, using backup voice: %s", exc)
+    if spanish is None:
+        spanish = is_spanish(text)
+    voice = settings.edge_voice_es if spanish else settings.edge_voice
+    return _cached(f"edge|{voice}", text, lambda: _edge(text, voice))
+
+
+def warm_up(lines: list[str]) -> None:
+    """Prepare common short lines in the background so they play instantly later."""
+    for line in lines:
+        try:
+            synthesize(_clean_for_speech(line))
+        except Exception:
+            log.debug("Warm-up failed for %r", line, exc_info=True)
+            return  # offline: try again next start
+
+
+def decode(mp3: bytes) -> np.ndarray:
+    import miniaudio
+
+    sound = miniaudio.decode(
+        mp3,
+        output_format=miniaudio.SampleFormat.FLOAT32,
+        nchannels=1,
+        sample_rate=PLAY_RATE,
+    )
+    return np.frombuffer(sound.samples, dtype=np.float32).copy()
+
+
+def envelope(samples: np.ndarray) -> list[float]:
+    """Loudness curve (0..1) so the orb moves with the voice."""
+    step = PLAY_RATE // ENVELOPE_HZ
+    n = len(samples) // step
+    if n == 0:
+        return []
+    rms = np.sqrt(np.mean(samples[: n * step].reshape(n, step) ** 2, axis=1))
+    peak = float(np.percentile(rms, 95)) or 1.0
+    return [round(float(min(1.0, v / peak)), 3) for v in rms]
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]]*\s+")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Break a reply into sentences, so the first one can play while the rest is prepared."""
+    parts = [p.strip() for p in _SENTENCE_END.split(text) if p.strip()]
+    out: list[str] = []
+    for p in parts:
+        # Very short bits ("Yo." "Okay.") ride along with the next sentence.
+        if out and len(out[-1]) < 12:
+            out[-1] = f"{out[-1]} {p}"
+        else:
+            out.append(p)
+    return out
+
+
+class TextStream:
+    """Collects text as the AI writes it and hands out whole sentences."""
+
+    def __init__(self, on_sentence: Callable[[str], None]):
+        self.on_sentence = on_sentence
+        self.buf = ""
+        self.in_think = False
+        self.sent_any = False
+
+    def feed(self, delta: str) -> None:
+        if not delta:
+            return
+        self.buf += delta
+        # Some models think out loud in <think> tags: never speak that part.
+        while True:
+            if self.in_think:
+                end = self.buf.find("</think>")
+                if end < 0:
+                    return
+                self.buf = self.buf[end + len("</think>"):]
+                self.in_think = False
+            start = self.buf.find("<think>")
+            if start < 0:
+                break
+            before, after = self.buf[:start], self.buf[start + len("<think>"):]
+            self._emit(before, final=True)
+            self.buf = after
+            self.in_think = True
+        self._emit(self.buf, final=False)
+
+    def _emit(self, text: str, final: bool) -> None:
+        last = 0
+        for m in _SENTENCE_END.finditer(text):
+            piece = text[last:m.start()].strip()
+            # The first sentence goes out as soon as possible; later ones a bit bigger.
+            if len(piece) >= (2 if not self.sent_any else 12):
+                self._send(piece)
+                last = m.end()
+        rest = text[last:]
+        if final:
+            if rest.strip():
+                self._send(rest.strip())
+            rest = ""
+        self.buf = rest
+
+    def _send(self, sentence: str) -> None:
+        self.sent_any = True
+        self.on_sentence(sentence)
+
+    def close(self) -> None:
+        if not self.in_think and self.buf.strip():
+            self._send(self.buf.strip())
+        self.buf = ""
+
+
+# ------------------------------------------------------------------ playback
+#
+# On a Mac the sound goes through macOS's own player (afplay), so it always comes
+# out of the speaker that is selected right now, even one connected after Emporio
+# started. (The audio library picks the output once, at start.)
+
+
+def _wav_bytes(samples: np.ndarray) -> bytes:
+    import io
+    import wave
+
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(PLAY_RATE)
+        w.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+def _use_afplay() -> bool:
+    import shutil
+
+    return IS_MAC and shutil.which("afplay") is not None
+
+
+def play_samples(samples: np.ndarray, stop: threading.Event | None = None) -> None:
+    """Play and wait until done, or until stop is set."""
+    total = len(samples) / PLAY_RATE
+    if _use_afplay():
+        import os
+        import subprocess
+        import tempfile
+
+        fd, path = tempfile.mkstemp(prefix="emporio-", suffix=".wav")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(_wav_bytes(samples))
+            proc = subprocess.Popen(["afplay", path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            limit = time.time() + total + 5
+            while proc.poll() is None:
+                if (stop is not None and stop.wait(0.02)) or time.time() > limit:
+                    proc.terminate()
+                    break
+                if stop is None:
+                    time.sleep(0.02)
+            if proc.returncode not in (None, 0, -15):
+                err = (proc.stderr.read() or b"").decode(errors="replace").strip()
+                raise RuntimeError(f"afplay failed: {err or proc.returncode}")
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        return
+    import sounddevice as sd
+
+    sd.play(samples, PLAY_RATE)
+    waited = 0.0
+    while waited < total + 0.05:
+        if stop is not None and stop.wait(0.02):
+            sd.stop()
+            return
+        if stop is None:
+            time.sleep(0.02)
+        waited += 0.02
+    sd.stop()
+
+
+class Speaker:
+    """Speaks sentences as they arrive: the next one is prepared while one plays."""
+
+    def __init__(self, voice: "Voice", on_start=None, spanish: bool | None = None):
+        self.voice = voice
+        self.on_start = on_start
+        self.spanish = spanish
+        self.spoken: list[str] = []
+        self._todo: "queue.Queue[str | None]" = queue.Queue()
+        self._ready: "queue.Queue[np.ndarray | None]" = queue.Queue()
+        self._synth = threading.Thread(target=self._prepare, name="voice-prepare", daemon=True)
+        self._play = threading.Thread(target=self._playback, name="voice-play", daemon=True)
+        self._started = time.time()
+        self._synth.start()
+        self._play.start()
+
+    @property
+    def said_anything(self) -> bool:
+        return bool(self.spoken)
+
+    def add(self, text: str) -> None:
+        text = _clean_for_speech(text)
+        if not text or not settings.voice_enabled:
+            return
+        if self.spanish is None:  # pick the voice once, from the first sentence
+            self.spanish = is_spanish(text)
+        self.spoken.append(text)
+        self._todo.put(text)
+
+    def finish(self) -> None:
+        """Wait until everything added has been said (or stop() was pressed)."""
+        self._todo.put(None)
+        while self._play.is_alive():
+            self._play.join(0.1)
+
+    def _prepare(self) -> None:
+        while True:
+            text = self._todo.get()
+            if text is None or self.voice._stop.is_set():
+                self._ready.put(None)
+                return
+            try:
+                samples = decode(synthesize(text, self.spanish))
+            except Exception:
+                log.exception("Voice failed for %r", text)
+                self.voice.failed = True
+                continue
+            self._ready.put(samples)
+
+    def _playback(self) -> None:
+        first = True
+        while True:
+            samples = self._ready.get()
+            if samples is None or self.voice._stop.is_set():
+                return
+            if first:
+                log.info("Voice started %.2fs after the reply began", time.time() - self._started)
+                first = False
+            if self.on_start:
+                self.on_start(envelope(samples), len(samples) / PLAY_RATE)
+            try:
+                play_samples(samples, self.voice._stop)
+            except Exception:
+                log.exception("Playing the voice failed")
+                self.voice.failed = True
+            if self.voice._stop.is_set():
+                return
+
+
+class Voice:
+    def __init__(self) -> None:
+        self._stop = threading.Event()
+        self.failed = False
+
+    def stream(self, on_start=None, spanish: bool | None = None) -> Speaker:
+        self._stop.clear()
+        self.failed = False
+        return Speaker(self, on_start, spanish)
+
+    def speak(
+        self,
+        text: str,
+        on_start: Callable[[list[float], float], None] | None = None,
+    ) -> None:
+        """Say text out loud. Blocks until finished or interrupted."""
+        text = _clean_for_speech(text)
+        if not text or not settings.voice_enabled:
+            return
+        speaker = self.stream(on_start)
+        for sentence in split_sentences(text):
+            speaker.add(sentence)
+        speaker.finish()
+        if self.failed and not speaker.voice._stop.is_set():
+            raise RuntimeError("voice output failed")
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+_CHIME: "np.ndarray | None" = None
+
+
+def chime() -> None:
+    """A soft two-note "got it", made on the spot (no internet), played without waiting."""
+    global _CHIME
+    if not settings.voice_enabled:
+        return
+    if _CHIME is None:
+        notes = []
+        for freq, dur in ((880.0, 0.07), (1318.5, 0.09)):
+            t = np.arange(int(PLAY_RATE * dur)) / PLAY_RATE
+            fade = np.minimum(1.0, np.minimum(t, dur - t) / 0.012)
+            notes.append((np.sin(2 * np.pi * freq * t) * fade * 0.18).astype(np.float32))
+        _CHIME = np.concatenate(notes)
+
+    def run() -> None:
+        try:
+            play_samples(_CHIME)
+        except Exception:
+            log.debug("Chime failed", exc_info=True)
+
+    threading.Thread(target=run, name="chime", daemon=True).start()
