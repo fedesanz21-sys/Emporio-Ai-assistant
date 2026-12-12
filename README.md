@@ -166,3 +166,6 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 - `emporio/ui/sky.js`: the live sky (star data from the d3-celestial project, BSD license, see `ui/SKY-DATA-LICENSE.txt`)
 - `emporio/ui/`: the app's design
 - `data/`: your sign-ins, memory and logs (private, stays on your Mac)
+
+## Website
+`website/` is a small showcase page for Emporio (plain HTML, no build). To put it online with Vercel: **Add New → Project**, import this repo, and deploy. `vercel.json` already tells Vercel to serve the `website` folder. The assistant itself runs on your Mac, not on Vercel.
