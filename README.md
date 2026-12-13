@@ -86,7 +86,7 @@ Some schools block outside apps from reading Classroom. If Emporio says Classroo
 ### 5. (Optional) A better voice
 On a Mac, Emporio talks with your Mac's own voice, which starts speaking instantly because nothing goes over the internet. It picks the best English and Spanish voices you have installed.
 
-For a much nicer one, download a free Premium or Enhanced voice: **System Settings → Accessibility → Spoken Content → System voice → Manage Voices…**, pick English (for example "Evan (Enhanced)" or "Zoe (Premium)") and Spanish ("Jorge (Enhanced)" or "Mónica (Enhanced)"), and download them. Restart Emporio and he uses them by himself. To pick one by name, set `MAC_VOICE` (and `MAC_VOICE_ES`) in `.env`.
+For a much nicer one, download a free Premium or Enhanced voice: **System Settings → Accessibility → Spoken Content → System voice → Manage Voices…**, pick English (for example "Evan (Enhanced)" or "Zoe (Premium)") and Spanish ("Jorge (Enhanced)" or "Mónica (Enhanced)"), and download them. Then double-click `choose_voice.command`: it plays every voice you have, numbered, and saves the one you type (English, and Spanish if you want). Emporio restarts with it. You can also set `MAC_VOICE` (and `MAC_VOICE_ES`) in `.env` yourself.
 
 For the online Microsoft voice he used before, set `VOICE_ENGINE=edge` (it sounds good but takes a few seconds to start each answer). For a premium voice, add your ElevenLabs key and a voice ID to `.env` (`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`).
 
