@@ -235,8 +235,8 @@ def test_recording_goes_to_gemini_only_for_this_turn(keys, monkeypatch):
     audio = np.zeros(16000, dtype="float32")
     b.respond("yo imperio im back", "en", audio)
     user = sent[0]["body"]["messages"][1]
-    assert user["content"][0]["type"] == "text" and "yo imperio im back" in user["content"][0]["text"]
-    part = user["content"][1]
+    assert user["content"][1]["type"] == "text" and "yo imperio im back" in user["content"][1]["text"]
+    part = user["content"][0]
     assert part["type"] == "input_audio" and part["input_audio"]["format"] == "wav"
     assert base64.b64decode(part["input_audio"]["data"])[:4] == b"RIFF"
     b.respond("thanks")

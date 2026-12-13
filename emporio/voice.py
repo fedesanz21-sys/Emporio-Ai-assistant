@@ -226,6 +226,62 @@ def _cached(engine: str, text: str, make: Callable[[], bytes]) -> bytes:
     return audio
 
 
+def live_mac_voice(text: str, spanish: bool) -> str | None:
+    """The Mac voice to speak this straight to the speaker with, or None to prepare a file.
+
+    Speaking live starts in a fraction of a second, because `say` plays while it's still
+    working out the rest. Lines saved earlier (common replies) still play from the file.
+    """
+    if settings.elevenlabs_api_key and settings.elevenlabs_voice_id:
+        return None
+    if _engine() != "mac":
+        return None
+    try:
+        voice = pick_mac_voice(spanish)
+    except Exception:
+        return None
+    if not voice:
+        return None
+    if len(text) <= _CACHE_MAX_CHARS and _cache_path(f"mac|{voice}", text).exists():
+        return None
+    return voice
+
+
+def say_live(text: str, voice: str, stop: threading.Event | None = None) -> None:
+    """Speak with the Mac's voice straight to the current speaker; waits until done."""
+    import subprocess
+
+    proc = subprocess.Popen(["say", "-v", voice], stdin=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        proc.stdin.write(text)
+        proc.stdin.close()
+    except OSError:
+        pass
+    limit = time.time() + 10 + len(text) / 5
+    while proc.poll() is None:
+        if (stop is not None and stop.wait(0.02)) or time.time() > limit:
+            proc.terminate()
+            proc.wait(2)
+            return
+        if stop is None:
+            time.sleep(0.02)
+    if proc.returncode != 0:
+        err = (proc.stderr.read() or "").strip() if proc.stderr else ""
+        raise RuntimeError(f"say failed: {err or proc.returncode}")
+
+
+def estimated_envelope(text: str) -> tuple[list[float], float]:
+    """A made-up loudness curve and length for live speech, so the orb still moves."""
+    import math
+
+    seconds = max(0.6, len(text.split()) / 2.8)
+    n = int(seconds * ENVELOPE_HZ)
+    env = [round(0.45 + 0.4 * abs(math.sin(i * 0.85)) * (0.75 + 0.25 * math.sin(i * 0.23)), 3)
+           for i in range(n)]
+    return env, seconds
+
+
 def synthesize(text: str, spanish: bool | None = None) -> bytes:
     if settings.elevenlabs_api_key and settings.elevenlabs_voice_id:
         try:
@@ -449,7 +505,7 @@ class Speaker:
         self.spanish = spanish
         self.spoken: list[str] = []
         self._todo: "queue.Queue[str | None]" = queue.Queue()
-        self._ready: "queue.Queue[np.ndarray | None]" = queue.Queue()
+        self._ready: "queue.Queue[np.ndarray | tuple[str, str] | None]" = queue.Queue()
         self._synth = threading.Thread(target=self._prepare, name="voice-prepare", daemon=True)
         self._play = threading.Thread(target=self._playback, name="voice-play", daemon=True)
         self._started = time.time()
@@ -481,6 +537,10 @@ class Speaker:
             if text is None or self.voice._stop.is_set():
                 self._ready.put(None)
                 return
+            live = live_mac_voice(text, bool(self.spanish))
+            if live:
+                self._ready.put((text, live))  # spoken live: nothing to prepare
+                continue
             try:
                 samples = decode(synthesize(text, self.spanish))
             except Exception:
@@ -498,15 +558,29 @@ class Speaker:
             if first:
                 log.info("Voice started %.2fs after the reply began", time.time() - self._started)
                 first = False
-            if self.on_start:
-                self.on_start(envelope(samples), len(samples) / PLAY_RATE)
             try:
-                play_samples(samples, self.voice._stop)
+                if isinstance(samples, tuple):
+                    self._say_live(*samples)
+                else:
+                    if self.on_start:
+                        self.on_start(envelope(samples), len(samples) / PLAY_RATE)
+                    play_samples(samples, self.voice._stop)
             except Exception:
                 log.exception("Playing the voice failed")
                 self.voice.failed = True
             if self.voice._stop.is_set():
                 return
+
+
+    def _say_live(self, text: str, voice: str) -> None:
+        if self.on_start:
+            self.on_start(*estimated_envelope(text))
+        try:
+            say_live(text, voice, self.voice._stop)
+        except Exception as exc:
+            # The live voice didn't work: prepare it the usual way (another voice if needed).
+            log.warning("Live Mac voice failed (%s); preparing it instead", exc)
+            play_samples(decode(synthesize(text, self.spanish)), self.voice._stop)
 
 
 class Voice:

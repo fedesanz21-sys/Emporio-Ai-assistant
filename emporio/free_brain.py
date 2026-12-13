@@ -339,11 +339,11 @@ class FreeBrain:
         return {
             "role": "user",
             "content": [
-                {"type": "text", "text": (
-                    f"{message.get('_tag', '')} Fast transcript (a small speech model, it may "
-                    f"have mistakes, especially with names): \"{heard}\". The recording is "
-                    "attached: go by what you actually hear in it.")},
                 {"type": "input_audio", "input_audio": {"data": self._audio_b64, "format": "wav"}},
+                {"type": "text", "text": (
+                    f"{message.get('_tag', '')} The recording above is what was actually said: "
+                    f"go by what you hear in it. A tiny speech model guessed \"{heard}\", which "
+                    "is often wrong. If you can't make out a clear request, don't use a tool.")},
             ],
         }
 

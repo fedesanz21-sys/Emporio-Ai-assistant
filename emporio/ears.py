@@ -90,6 +90,25 @@ def _warm(model) -> None:
         log.debug("Whisper warm-up failed", exc_info=True)
 
 
+_UNFINISHED_WAIT_S = 2.0  # how long he waits for the rest of a sentence that stopped midway
+_DANGLING = {
+    "the", "a", "an", "to", "and", "or", "but", "of", "for", "with", "my", "your", "about",
+    "if", "so", "because", "um", "uh", "de", "el", "la", "los", "las", "y", "o", "que",
+    "por", "para", "con", "mi", "tu", "un", "una", "del", "al",
+}
+
+
+def _looks_unfinished(text: str) -> bool:
+    """'What do you...' or 'open the' : you paused mid-sentence, so the rest is coming."""
+    t = text.strip()
+    if t.endswith(("...", "…")):
+        return True
+    if t.endswith("?"):
+        return False
+    words = re.findall(r"[\wáéíóúñü']+", t.lower())
+    return bool(words) and words[-1] in _DANGLING
+
+
 def _just_the_name(text: str) -> bool:
     """'Emporio.' / 'Hey Emporio?' with nothing after it."""
     from .quick import _strip
@@ -125,6 +144,7 @@ class Ears:
         # Called the moment someone starts talking, to get things ready early.
         self.on_speech_begin = on_speech_begin
         self.model_name = settings.whisper_model
+        self._pending: tuple[np.ndarray, float] | None = None  # first half of a paused sentence
         # Called when only his name was said ("Emporio." ... pause ... question).
         self.on_name_only = on_name_only
         self.last_voice_at = 0.0  # when the last loud frame arrived
@@ -232,6 +252,7 @@ class Ears:
         max_frames = int(_MAX_UTTERANCE_S * SAMPLE_RATE / FRAME)
 
         while not self._stop.is_set():
+            self._flush_pending(in_speech)
             try:
                 frame = self._frames.get(timeout=0.5)
             except queue.Empty:
@@ -295,7 +316,21 @@ class Ears:
             if self.on_mic_blocked:
                 self.on_mic_blocked(True)
 
-    def _handle(self, audio: np.ndarray) -> None:
+    def _flush_pending(self, in_speech: bool) -> None:
+        """Nothing more came after a half sentence: answer what was said."""
+        if self._pending is not None and not in_speech \
+                and time.time() - self._pending[1] > _UNFINISHED_WAIT_S:
+            audio, _ = self._pending
+            self._pending = None
+            self._handle(audio, final=True)
+
+    def _handle(self, audio: np.ndarray, final: bool = False) -> None:
+        if self._pending is not None:
+            # The rest of a sentence you paused in: hear both halves together.
+            first, _ = self._pending
+            self._pending = None
+            audio = np.concatenate([first, np.zeros(SAMPLE_RATE // 4, dtype=np.float32), audio])
+            final = True
         follow_up = self._speech_started < self._follow_up_until
         if settings.language in ("en", "es"):
             lang = settings.language
@@ -314,7 +349,8 @@ class Ears:
                 vad_filter=True,
                 condition_on_previous_text=False,
                 without_timestamps=True,
-                initial_prompt=f"{settings.assistant_name}, {settings.user_name}, Spotify, Gmail, Classroom.",
+                initial_prompt=(f"{settings.assistant_name}, {settings.user_name}, Spotify, Gmail, Classroom, "
+                                "investments, weather, lock in mode, tell me a joke."),
             )
             text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
         except Exception:
@@ -332,6 +368,12 @@ class Ears:
             self._follow_up_until = time.time() + settings.follow_up_seconds
             if self.on_name_only:
                 self.on_name_only()
+            return
+        if addressed and not final and _looks_unfinished(text) \
+                and len(audio) < _MAX_UTTERANCE_S * SAMPLE_RATE:
+            log.info("Sounds unfinished (%s); waiting for the rest", text)
+            self._pending = (audio, time.time())
+            self._follow_up_until = time.time() + _UNFINISHED_WAIT_S + 1
             return
         log.info("Heard (%s): %s", "to me" if addressed else "ignored", text)
         if addressed:
