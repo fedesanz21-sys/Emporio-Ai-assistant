@@ -132,7 +132,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 | `MIC_SENSITIVITY` | Raise to 4 or 5 if he reacts to background noise; lower to 2 if he misses you. |
 | `MIC_DEVICE` | Pick a specific microphone by its number from `check.command`. |
 | `WHISPER_MODEL` | `tiny` is the default and the fastest (about a second). With Gemini he also listens to your actual recording, so it stays accurate. `base` or `small` transcribe better on their own but make him slower. |
-| `WHISPER_LANGUAGE` | `en` (the default) skips the slow language guess. Spanish still works, because Gemini hears your real voice. `auto` guesses the language each time, which is slower. |
+| `WHISPER_LANGUAGE` | `en` (the default) skips the slow language guess and uses Whisper's English-only model, which hears English better at the same speed. Spanish still works, because Gemini hears your real voice. `auto` guesses the language each time, which is slower. |
 | `VOICE_ENGINE` | `auto` uses the Mac's instant voice. `edge` uses the online Microsoft voice. |
 | `MAC_VOICE`, `MAC_VOICE_ES` | The Mac voice for English and Spanish replies, like `Evan (Enhanced)`. Empty picks the best one installed. |
 | `EMPORIO_LANGUAGE` | `auto` (English and Spanish), or `en` / `es` to lock one. |

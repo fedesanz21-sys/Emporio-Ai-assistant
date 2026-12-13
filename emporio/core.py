@@ -205,8 +205,12 @@ class Emporio:
         self._set_state("listening")
 
     def _warm_brain(self) -> None:
+        """You started talking: get the AI connection and the voice ready meanwhile."""
         if self.brain is not None and hasattr(self.brain, "warm"):
             self.brain.warm()
+        from .voice import warm_voice
+
+        warm_voice()
 
     def _on_tool(self, name: str, args: dict[str, Any]) -> None:
         self.broadcast({"type": "tool", "name": name, "args": args})
@@ -299,6 +303,8 @@ class Emporio:
 
             reply = self.brain.respond(text, language, audio, on_text=feed)
             stream.close()
+            if not marks["text"]:
+                marks["text"] = time.time()  # the answer came all at once (after a tool)
             if not speaker.said_anything:
                 from .voice import split_sentences
 

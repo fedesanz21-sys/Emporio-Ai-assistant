@@ -18,6 +18,9 @@ DATA_DIR = ROOT / "data"
 UI_DIR = Path(__file__).resolve().parent / "ui"
 
 load_dotenv(ROOT / ".env")
+# Whisper's maths library warns when the voice player starts during a transcription.
+# That's harmless here, so keep the log readable.
+os.environ.setdefault("KMP_WARNINGS", "0")
 
 
 def _migrate_settings() -> None:

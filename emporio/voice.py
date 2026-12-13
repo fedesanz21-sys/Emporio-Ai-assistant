@@ -159,6 +159,28 @@ def _mac_say(text: str, voice: str) -> bytes:
             pass
 
 
+_last_warm = 0.0
+
+
+def warm_voice() -> None:
+    """Wake the Mac's speech engine while you talk, so his first words come out at once."""
+    global _last_warm
+    if _engine() != "mac" or time.time() - _last_warm < 60:
+        return
+    _last_warm = time.time()
+
+    def work() -> None:
+        for spanish in (False, True):
+            try:
+                voice = pick_mac_voice(spanish)
+                if voice:
+                    _mac_say("Hm.", voice)
+            except Exception:
+                log.debug("Voice warm-up failed", exc_info=True)
+
+    threading.Thread(target=work, name="voice-warm", daemon=True).start()
+
+
 def _engine() -> str:
     engine = settings.voice_engine
     if engine not in ("mac", "edge"):
@@ -268,6 +290,9 @@ def envelope(samples: np.ndarray) -> list[float]:
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]]*\s+")
+# Before he has said anything, a long first sentence is split at its first comma, so the
+# voice can start on the short part while the rest is still being prepared.
+_FIRST_CLAUSE = re.compile(r"(?<=,)\s+")
 
 
 def split_sentences(text: str) -> list[str]:
@@ -321,6 +346,13 @@ class TextStream:
             if len(piece) >= (2 if not self.sent_any else 12):
                 self._send(piece)
                 last = m.end()
+        if not self.sent_any and not final:
+            for m in _FIRST_CLAUSE.finditer(text, last):
+                piece = text[last:m.start()].strip()
+                if len(piece.split()) >= 4:
+                    self._send(piece)
+                    last = m.end()
+                    break
         rest = text[last:]
         if final:
             if rest.strip():

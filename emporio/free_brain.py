@@ -150,6 +150,51 @@ def confirmation(name: str, args: dict[str, Any], output: str, spanish: bool) ->
     return "Hecho."
 
 
+_EN_MEDIA = {"next": "Next one.", "previous": "Going back.", "stop": "Paused.",
+             "volume_up": "Turning it up.", "volume_down": "Turning it down.", "mute": "Muted.",
+             "play_pause": "Done."}
+_EN_THEME = {"gold": "Gold mode.", "midnight": "Midnight mode.", "space": "Space mode.",
+             "crimson": "Crimson mode."}
+# Said while a tool that looks something up is working, so he isn't silent meanwhile.
+_LOOKING = {
+    "check_email": ("Checking your email.", "Miro tu correo."),
+    "read_email": ("Opening that email.", "Abro ese correo."),
+    "check_homework": ("Checking Classroom.", "Miro Classroom."),
+    "get_weather": ("Checking the weather.", "Miro el tiempo."),
+    "show_investments": ("Pulling up your investments.", "Te enseño tus inversiones."),
+    "show_projects": ("Pulling up your projects.", "Te enseño tus proyectos."),
+    "pc_status": ("Checking your Mac.", "Miro tu Mac."),
+}
+# Actions whose result he can announce before they finish (play_spotify reports what it found).
+_ANNOUNCE_FIRST = {"open_app", "close_app", "open_website", "media_control", "set_theme",
+                   "close_panel", "concentrate_mode"}
+
+
+def heads_up(name: str, args: dict[str, Any], spanish: bool) -> str:
+    """What he says the moment the AI picks a tool, before it has run. "" says nothing."""
+    if name in _LOOKING:
+        return _LOOKING[name][1 if spanish else 0]
+    if name not in _ANNOUNCE_FIRST:
+        return ""
+    if spanish:
+        return confirmation(name, args, "", True)
+    if name == "open_app" and args.get("name"):
+        return f"Opening {args['name']}."
+    if name == "close_app" and args.get("name"):
+        return f"Closing {args['name']}."
+    if name == "open_website" and args.get("target"):
+        return f"Opening {args['target']}."
+    if name == "media_control":
+        return _EN_MEDIA.get(str(args.get("action")), "Done.")
+    if name == "set_theme":
+        return _EN_THEME.get(str(args.get("theme")), "Done.")
+    if name == "concentrate_mode":
+        return "Concentrate mode. Let's lock in."
+    if name == "close_panel":
+        return "Done."
+    return ""
+
+
 def wav_base64(audio: Any, rate: int = 16000) -> str:
     """16 kHz mono float samples -> base64 WAV, the format Gemini listens to."""
     import numpy as np
@@ -482,7 +527,10 @@ class FreeBrain:
                 return self._loop()
             except Exception as exc:
                 del self.messages[start:]
-                return self.error_line(exc)
+                line = self.error_line(exc)
+                if self._emitted and self._on_text:
+                    self._on_text(" " + line)  # he already started talking: say it too
+                return line
             finally:
                 # The recording is only sent while answering it; later turns use the text.
                 self._audio_msg, self._audio_b64 = None, ""
@@ -507,6 +555,7 @@ class FreeBrain:
                 reply = text
             if not calls:
                 break
+            early = "" if text else self._announce(calls)
             done: list[tuple[str, dict[str, Any], str]] = []
             for call in calls:
                 fn = call.get("function", {})
@@ -531,12 +580,45 @@ class FreeBrain:
             if len(done) == len(calls) and all(
                 n in ACTION_TOOLS and action_went_fine(o) for n, _, o in done
             ):
-                quick = text or " ".join(confirmation(n, a, o, self._spanish) for n, a, o in done)
+                if text:
+                    quick = text
+                else:
+                    parts = [early] if early else []
+                    for n, a, o in done:
+                        if early and heads_up(n, a, self._spanish) and n in _ANNOUNCE_FIRST:
+                            continue  # already said
+                        line = confirmation(n, a, o, self._spanish)
+                        parts.append(line)
+                        if early and self._on_text:
+                            self._on_text(" " + line)  # he's talking already: add it
+                    quick = " ".join(p for p in parts if p)
                 self.messages.append({"role": "assistant", "content": quick})
                 return quick
         else:
             return "That took more steps than I expected, so I stopped there."
         return reply or "Done."
+
+    def _announce(self, calls: list[dict[str, Any]]) -> str:
+        """Say what he's doing as soon as the AI picks its tools, instead of after."""
+        if self._on_text is None or self._emitted:
+            return ""
+        lines: list[str] = []
+        for call in calls:
+            fn = call.get("function", {})
+            try:
+                raw = fn.get("arguments") or "{}"
+                args = raw if isinstance(raw, dict) else json.loads(raw)
+                line = heads_up(fn.get("name", ""), fill_defaults(fn.get("name", ""), args)
+                                if isinstance(args, dict) else {}, self._spanish)
+            except (ValueError, TypeError):
+                line = ""
+            if line and line not in lines:
+                lines.append(line)
+        said = " ".join(lines)
+        if said:
+            self._on_text(said + " ")
+            self._emitted = True
+        return said
 
     @staticmethod
     def error_line(exc: Exception) -> str:

@@ -66,6 +66,30 @@ def _physical_cores() -> int:
     return max(1, (os.cpu_count() or 4) // 2) if (os.cpu_count() or 0) > 4 else (os.cpu_count() or 4)
 
 
+_HAS_ENGLISH_MODEL = {"tiny", "base", "small", "medium"}
+
+
+def english_only() -> bool:
+    """True when the transcript is always English (Gemini still hears Spanish in the recording)."""
+    if settings.language in ("en", "es"):
+        return settings.language == "en"
+    return settings.whisper_language == "en"
+
+
+def _warm(model) -> None:
+    """The first transcription is slow while Whisper sets itself up: do it now, on silence."""
+    try:
+        started = time.time()
+        segments, _ = model.transcribe(
+            np.zeros(SAMPLE_RATE, dtype=np.float32), language="en", beam_size=1,
+            vad_filter=False, without_timestamps=True, condition_on_previous_text=False,
+        )
+        list(segments)
+        log.info("Whisper warmed up in %.2fs", time.time() - started)
+    except Exception:
+        log.debug("Whisper warm-up failed", exc_info=True)
+
+
 def _just_the_name(text: str) -> bool:
     """'Emporio.' / 'Hey Emporio?' with nothing after it."""
     from .quick import _strip
@@ -100,6 +124,7 @@ class Ears:
         self.on_mic_blocked = on_mic_blocked
         # Called the moment someone starts talking, to get things ready early.
         self.on_speech_begin = on_speech_begin
+        self.model_name = settings.whisper_model
         # Called when only his name was said ("Emporio." ... pause ... question).
         self.on_name_only = on_name_only
         self.last_voice_at = 0.0  # when the last loud frame arrived
@@ -139,13 +164,27 @@ class Ears:
         from faster_whisper import WhisperModel
 
         compute = "int8" if settings.whisper_device == "cpu" else "float16"
-        log.info("Loading Whisper '%s' on %s", settings.whisper_model, settings.whisper_device)
-        return WhisperModel(
-            settings.whisper_model,
-            device=settings.whisper_device,
-            compute_type=compute,
-            cpu_threads=_physical_cores(),
-        )
+        name = settings.whisper_model
+        names = [name]
+        if english_only() and name in _HAS_ENGLISH_MODEL:
+            names.insert(0, f"{name}.en")  # same speed, hears English better
+        for n, candidate in enumerate(names):
+            log.info("Loading Whisper '%s' on %s", candidate, settings.whisper_device)
+            try:
+                model = WhisperModel(
+                    candidate,
+                    device=settings.whisper_device,
+                    compute_type=compute,
+                    cpu_threads=_physical_cores(),
+                )
+            except Exception:
+                if n == len(names) - 1:
+                    raise
+                log.warning("Couldn't load Whisper '%s'; using '%s'", candidate, names[-1], exc_info=True)
+                continue
+            self.model_name = candidate
+            _warm(model)
+            return model
 
     def _callback(self, indata, frames, time_info, status) -> None:  # audio thread
         if self._paused.is_set() or self.muted:
@@ -264,6 +303,8 @@ class Ears:
             lang = None
         else:
             lang = settings.whisper_language  # skips language guessing: much faster
+        if self.model_name.endswith(".en"):
+            lang = "en"  # the English-only model can't do anything else
         started = time.time()
         try:
             segments, info = self._model.transcribe(
