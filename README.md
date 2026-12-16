@@ -26,13 +26,17 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | "Emporio, switch to space mode." / "crimson mode" | Changes the theme. |
 | "Emporio, concentrate mode." / "modo concentración" | Switches to the Midnight theme and plays your **Lock In** playlist on Spotify. |
 | "Emporio, close that." | Closes the investments or projects page. |
+| "Emporio, play Passionfruit by Drake." / "ponme Tusa" | Finds the song and starts playing it on Spotify (no Premium needed). |
+| **"Emporio, come back."** | After a Google search or another app, his window jumps back to the front in full screen. Also: "back to Emporio", "full screen", "vuelve". |
 | "Emporio, remember I have football on Tuesdays." | He remembers it for future conversations. |
 
-**Instant commands.** Simple things happen right away, without waiting for the AI: "open Spotify", "close Discord", "next song", "pause", "turn it up", "play some music", "space mode", "concentrate mode", and the same in Spanish ("abre Chrome", "siguiente canción", "baja el volumen", "pon música", "modo espacio"). Everything else goes to Gemini, which also listens to your actual recording, so he understands names and mixed English and Spanish well even though the speech recognition on your Mac is the fast, light one.
+**Instant commands.** Simple things happen right away, without waiting for the AI: "open Spotify", "close Discord", "next song", "pause", "turn it up", "play some music", "play Passionfruit by Drake", "come back", "space mode", "concentrate mode", and the same in Spanish ("abre Chrome", "siguiente canción", "baja el volumen", "pon música", "modo espacio"). Everything else goes to Gemini, which also listens to your actual recording, so he understands names and mixed English and Spanish well even though the speech recognition on your Mac is the fast, light one.
 
 **Fast replies.** The moment he hears his name you get a short sound so you know he caught it. Gemini's answer is spoken as it arrives: he starts talking after the first sentence instead of waiting for the whole reply. `run_debug.command` shows the timings ("Started talking … after you finished").
 
 He understands English and Spanish and answers in the language you spoke. Right after he talks, you have 8 seconds to answer without saying his name again.
+
+**Music playing?** The moment he hears his name, Spotify (or Music) turns down to a whisper, so the song's lyrics don't get mixed into what you say, and it comes back when he's done answering. Words sung before his name are ignored. `DUCK_MUSIC=false` switches this off.
 
 When new homework shows up in Classroom or a new important email arrives, he tells you out loud (silently between 23:00 and 8:00; it still shows on screen).
 
@@ -88,10 +92,12 @@ On a Mac, Emporio talks with your Mac's own voice, which starts speaking instant
 
 For a much nicer one, download a free Premium or Enhanced voice: **System Settings → Accessibility → Spoken Content → System voice → Manage Voices…**, pick English (for example "Evan (Enhanced)" or "Zoe (Premium)") and Spanish ("Jorge (Enhanced)" or "Mónica (Enhanced)"), and download them. Then double-click `choose_voice.command`: it plays every voice you have, numbered, and saves the one you type (English, and Spanish if you want). Emporio restarts with it. You can also set `MAC_VOICE` (and `MAC_VOICE_ES`) in `.env` yourself.
 
-For the online Microsoft voice he used before, set `VOICE_ENGINE=edge` (it sounds good but takes a few seconds to start each answer). For a premium voice, add your ElevenLabs key and a voice ID to `.env` (`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`).
+**A real human voice (recommended):** double-click **`set_voice_key.command`**, make a free ElevenLabs account in the page that opens, copy your API key and paste it. He then talks as "Brian", a deep, warm American man, using ElevenLabs' fastest model so he still starts talking right away. When the free monthly allowance runs out he uses the Mac voice until it refills. Another ElevenLabs voice: put its ID after `ELEVENLABS_VOICE_ID=` in `.env`.
+
+For the online Microsoft voice he used before, set `VOICE_ENGINE=edge` (it sounds good but takes a few seconds to start each answer).
 
 ### 6. (Optional) Play any song by voice
-Without this, "play music" opens Spotify and presses play, and a specific song opens Spotify's search. To let him play exactly what you ask for, you need **Spotify Premium** (Spotify's rule) and a free Spotify developer app:
+You don't need this any more to play a song: "play Passionfruit by Drake" finds the song and tells the Spotify app to play it, with a free or Premium account. (The first time, macOS asks whether Emporio may control Spotify: click **OK**.) Connecting Spotify below is still useful for your own playlists by name ("play my playlist Chill"). It needs **Spotify Premium** (Spotify's rule) and a free Spotify developer app:
 1. Go to https://developer.spotify.com/dashboard, sign in, and click **Create app**.
 2. Name: `Emporio`. Description: `My assistant`. **Redirect URI**: `http://127.0.0.1:8888/callback` (click **Add**). Under APIs, tick **Web API**. Accept the terms and **Save**.
 3. Open the app's **Settings**, copy the **Client ID**, and paste it after `SPOTIFY_CLIENT_ID=` in `.env` (use `edit_settings.command`).
@@ -146,6 +152,9 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 | `QUIET_HOURS` | When he stays silent about alerts, like `23-8`. |
 | `FOCUS_PLAYLIST`, `FOCUS_THEME` | What concentrate mode plays and switches to (`Lock In` and `midnight`). |
 | `ACK_SOUND` | The short sound when he hears his name. `false` turns it off. |
+| `DUCK_MUSIC`, `DUCK_LEVEL` | Music turns down while he listens (`true`), to 15% of its volume (`0.15`). |
+| `EXTRA_WORDS` | Names he should expect to hear, like `Drake, Bad Bunny, Travis Scott`. Fewer misheard names. |
+| `ELEVENLABS_VOICE_ID` | Another ElevenLabs voice. Empty is Brian (deep male). |
 
 ## Good to know
 - **Spotify:** "turn on Spotify" opens it and presses play. For a specific song or artist, he opens Spotify's search for it, and you tap the result. Spotify only lets apps start a specific song through its Premium API, which can be added later.

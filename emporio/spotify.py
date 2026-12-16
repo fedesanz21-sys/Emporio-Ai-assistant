@@ -210,6 +210,62 @@ def play_uri(uri: str) -> int:
     return _call("PUT", "/me/player/play", params={"device_id": device}, json=body).status_code
 
 
+def clean_query(query: str) -> str:
+    """'Passion Fruit by Drake' -> 'Passion Fruit Drake' (search engines like it plain)."""
+    import re
+
+    q = re.sub(r"\b(?:by|from|de)\s+(?=\S)", "", query.strip(), count=1, flags=re.I) \
+        if re.search(r"\s(?:by|from)\s", query, re.I) else query.strip()
+    return re.sub(r"\s+", " ", q).strip(" .,!?")
+
+
+def find_free(query: str) -> dict[str, Any] | None:
+    """Find a song's Spotify link without signing in to Spotify.
+
+    Deezer's open search finds the song (no account needed), and song.link turns it
+    into the same song on Spotify. Takes about half a second."""
+    q = clean_query(query)
+    if not q:
+        return None
+    resp = requests.get("https://api.deezer.com/search", params={"q": q, "limit": 1}, timeout=5)
+    resp.raise_for_status()
+    items = resp.json().get("data") or []
+    if not items:
+        return None
+    hit = items[0]
+    link = hit.get("link") or f"https://www.deezer.com/track/{hit.get('id')}"
+    resp = requests.get("https://api.song.link/v1-alpha.1/links",
+                        params={"url": link, "userCountry": "ES"}, timeout=6)
+    resp.raise_for_status()
+    spot = (resp.json().get("linksByPlatform") or {}).get("spotify") or {}
+    uri = spot.get("nativeAppUriDesktop") or ""
+    if not uri.startswith("spotify:track:"):
+        m = __import__("re").search(r"track/([A-Za-z0-9]{10,})", spot.get("url", ""))
+        if not m:
+            return None
+        uri = f"spotify:track:{m.group(1)}"
+    return {"type": "track", "uri": uri, "name": hit.get("title", q),
+            "by": (hit.get("artist") or {}).get("name", "")}
+
+
+def find(query: str, kind: str = "any") -> dict[str, Any] | None:
+    """The best match on Spotify: with his Spotify sign-in if connected, else the free way."""
+    if configured():
+        try:
+            found = search(query, kind)
+            if found:
+                return found
+        except Exception as exc:
+            log.warning("Spotify search failed (%s); trying without sign-in", exc)
+    if kind in ("playlist",):
+        return None  # playlists can only be found with his Spotify sign-in
+    return find_free(query)
+
+
+def label(found: dict[str, Any]) -> str:
+    return found["name"] + (f" by {found['by']}" if found.get("by") else "")
+
+
 def play(query: str, kind: str = "any") -> str:
     found = search(query, kind)
     if not found:

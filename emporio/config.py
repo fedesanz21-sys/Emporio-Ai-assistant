@@ -122,6 +122,13 @@ class Settings:
     mic_sensitivity: float = field(default_factory=lambda: _float("MIC_SENSITIVITY", 3.0))
     # Seconds after Emporio speaks during which you can answer without saying his name.
     follow_up_seconds: float = field(default_factory=lambda: _float("FOLLOW_UP_SECONDS", 8.0))
+    # Turn Spotify / Music down the moment he hears his name, so the song's lyrics don't
+    # get mixed into what you say. The music comes back when he's done.
+    duck_music: bool = field(default_factory=lambda: _bool("DUCK_MUSIC", True))
+    # How loud the music stays while he listens (0.15 = 15% of its volume).
+    duck_level: float = field(default_factory=lambda: min(1.0, max(0.0, _float("DUCK_LEVEL", 0.15))))
+    # Words the speech recognizer should expect (names, apps, artists you play a lot).
+    extra_words: str = field(default_factory=lambda: _get("EXTRA_WORDS"))
 
     # Voice (text to speech)
     # "auto": the Mac's built-in voice on a Mac (instant, offline), the free online
@@ -131,7 +138,10 @@ class Settings:
     mac_voice: str = field(default_factory=lambda: _get("MAC_VOICE"))
     mac_voice_es: str = field(default_factory=lambda: _get("MAC_VOICE_ES"))
     elevenlabs_api_key: str = field(default_factory=lambda: _get("ELEVENLABS_API_KEY"))
-    elevenlabs_voice_id: str = field(default_factory=lambda: _get("ELEVENLABS_VOICE_ID"))
+    # Empty: "Brian", a deep, warm American man's voice.
+    elevenlabs_voice_id: str = field(
+        default_factory=lambda: _get("ELEVENLABS_VOICE_ID") or ("nPczCjzI2devNBz1zQrb" if _get("ELEVENLABS_API_KEY") else "")
+    )
     elevenlabs_model: str = field(
         default_factory=lambda: _get("ELEVENLABS_MODEL", "eleven_flash_v2_5")
     )

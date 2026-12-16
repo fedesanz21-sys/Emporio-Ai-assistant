@@ -75,11 +75,14 @@ class Emporio:
         self.panel: dict[str, Any] | None = None
         bus.connect(self._from_tools)
 
+        from .duck import Ducker
         from .voice import Voice
 
         self.voice = Voice()
         self.brain = None
         self.ears = None
+        # Turns Spotify / Music down while he listens and answers.
+        self.ducker = Ducker(busy=self._busy)
 
     # ------------------------------------------------------------- startup
 
@@ -109,12 +112,15 @@ class Emporio:
     def _start_ears(self) -> None:
         from .ears import Ears
 
+        self.ducker.recover()
         self.ears = Ears(
             on_heard=self._on_heard,
             on_state=self._set_state_from_ears,
             on_mic_blocked=self._mic_blocked,
             on_speech_begin=self._warm_brain,
             on_name_only=self._name_only,
+            music_on=self.ducker.music_on,
+            on_wake=self.ducker.duck_soon,
         )
         self.ears.start()
         self.ears.ready.wait(timeout=600)
@@ -195,6 +201,13 @@ class Emporio:
     def _on_heard(self, text: str, addressed: bool, language: str | None = None, audio: Any = None) -> None:
         if addressed:
             self.submit(text, language=language, audio=audio)
+        else:
+            self.ducker.release()  # not for him after all
+
+    def _busy(self) -> bool:
+        """You're talking, or he's still working on or saying an answer."""
+        return bool((self.ears and self.ears.talking) or self.state in {"thinking", "speaking"}
+                    or not self._jobs.empty())
 
     def _name_only(self) -> None:
         """He heard just his name: a short "yes?" sound, then he waits for the question."""
@@ -202,12 +215,16 @@ class Emporio:
 
         if settings.ack_sound:
             chime()
+        self.ducker.duck_soon()
+        # No question after all: the music comes back when the listening window ends.
+        self.ducker.release(after=settings.follow_up_seconds + 1)
         self._set_state("listening")
 
     def _warm_brain(self) -> None:
         """You started talking: get the AI connection and the voice ready meanwhile."""
         if self.brain is not None and hasattr(self.brain, "warm"):
             self.brain.warm()
+        self.ducker.refresh_soon()  # is music playing? (so his name can turn it down)
         from .voice import warm_voice
 
         warm_voice()
@@ -231,6 +248,7 @@ class Emporio:
                     self.ears.resume(follow_up=kind == "ask")
                 if not (self.ears and self.ears.muted):
                     self._set_state("listening" if self.health.get("mic") == "on" else "idle")
+                self.ducker.release(after=3.0)
 
     def _handle(self, kind: str, text: str, language: str | None = None, audio: Any = None) -> None:
         if self.ears:

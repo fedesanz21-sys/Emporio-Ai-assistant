@@ -295,6 +295,11 @@ TOOLS: list[dict[str, Any]] = [
         {},
     ),
     _tool(
+        "show_emporio",
+        "Bring Emporio's own window back to the front in full screen, e.g. after opening a website or app ('come back', 'back to Emporio', 'vuelve').",
+        {},
+    ),
+    _tool(
         "close_panel",
         "Close the investments or projects page on screen.",
         {},
@@ -353,6 +358,10 @@ def run_tool(name: str, args: dict[str, Any]) -> str:
         if name == "set_theme":
             bus.emit({"type": "theme", "theme": args["theme"]})
             return f"Theme set to {args['theme']}."
+        if name == "show_emporio":
+            from . import window
+
+            return window.bring_back()
         if name == "concentrate_mode":
             from . import focus
 

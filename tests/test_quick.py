@@ -66,7 +66,9 @@ def test_matches(mac, said, tool, args):
     "Emporio, open spot",                  # too vague, no guessing
     "Emporio, close that",                 # which one? the AI knows the context
     "Emporio, close Terminal",             # never: Emporio runs in it
-    "Emporio, play Blinding Lights",       # a specific song: the AI searches
+    "Emporio, play a game",                # not a song
+    "Emporio, play it",                    # which one? the AI knows the context
+    "Emporio, play a YouTube video",
     "Emporio, what's the weather?",
     "Emporio, do I have homework?",
     "Emporio, open music",                 # "music" is ambiguous (Spotify vs Music app)

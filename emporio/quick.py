@@ -219,6 +219,46 @@ def _music(cmd: str) -> Quick | None:
                  run=lambda: pc.spotify("", "any"), background=True)
 
 
+_PLAY_SONG = (r"(?:play|put on|throw on|bump|pon|ponme|reproduce|toca)(?: me)?"
+              r"(?: the song| the track| song| track| la cancion| el tema| la canción)? (.+?)"
+              r"(?: on spotify| in spotify| en spotify| for me| please)?")
+# Things that aren't a song: these go to the AI.
+_NOT_SONGS = {
+    "a game", "game", "games", "a video", "video", "videos", "youtube", "netflix", "a movie", "movie",
+    "a joke", "chess", "trivia", "a round", "un juego", "juego", "una pelicula", "pelicula", "it",
+    "that", "this", "eso", "esto", "something", "anything", "algo", "random", "a song", "songs",
+    "some songs", "una cancion", "canciones", "the next one", "next", "it again", "again", "back",
+    "otra", "otra cancion", "la siguiente", "la anterior", "la musica", "music", "musica",
+}
+_NOT_SONG_WORDS = {"game", "video", "youtube", "netflix", "movie", "joke", "juego", "pelicula", "chess",
+                   "next", "previous", "siguiente", "anterior", "mode", "modo", "theme", "tema"}
+
+
+def _song(cmd: str) -> Quick | None:
+    """'play Passion Fruit by Drake', 'ponme Tusa en Spotify': find it and start it."""
+    if not IS_MAC:
+        return None  # on Windows the AI handles it
+    m = re.fullmatch(_PLAY_SONG, cmd)
+    if not m:
+        return None
+    what = re.sub(r"^(?:some|algo de|un poco de) ", "", m.group(1)).strip()
+    if len(what) < 2 or what in _NOT_SONGS or _NOT_SONG_WORDS & set(what.split()):
+        return None
+    kind = "any"
+    k = re.match(r"(?:the |my |el |la |mi )?(album|playlist|artist|disco|artista) (.+)", what)
+    if k:
+        kind = {"disco": "album", "artista": "artist"}.get(k.group(1), k.group(1))
+        what = k.group(2)
+    from . import pc_control as pc
+
+    title = what.title() if what.islower() else what
+    return Quick(
+        "play_spotify", {"query": what, "kind": kind}, f"Playing {title}.", f"Poniendo {title}.",
+        run=lambda: pc.spotify(what, kind), background=True,
+        failed=lambda out: not out.startswith("Playing"),
+    )
+
+
 _FOCUS = (
     r"(?:(?:go|switch|turn on|activate|enter|start|put on|put it in|time for|lets go|let's go)(?: to| into| in)? )?"
     r"(?:the |my )?(?:concentrate|concentration|concentrating|focus|lock in|lockin|locked in) mode(?: on)?|"
@@ -238,12 +278,34 @@ def _focus(cmd: str) -> Quick | None:
                  run=focus.start, background=True, failed=focus.failed)
 
 
+# ------------------------------------------------------------------ window
+
+# "Emporio, come back": his window jumps back to the front, full screen.
+_COME_BACK = (
+    r"(?:come|get) (?:right )?back(?: here| to me| up)?(?: full screen| in full screen)?|"
+    r"bring (?:yourself|emporio) back(?: up)?|"
+    r"(?:go |switch |take me |bring me |get me )?back to(?: you| the app)?|"
+    r"go to|switch to|switch back|open|show|show yourself|show up|pull (?:yourself )?up|"
+    r"(?:go )?full ?screen|"
+    r"(?:vuelve|regresa|ven)(?: aqui| aca| conmigo| a pantalla completa)?|pantalla completa|muestrate"
+)
+COME_BACK_PHRASE = "Emporio, come back"
+
+
+def _window(cmd: str) -> Quick | None:
+    if not re.fullmatch(_COME_BACK, cmd):
+        return None
+    from . import window
+
+    return Quick("show_emporio", {}, "I'm back.", "Aquí estoy.", run=window.bring_back)
+
+
 def match(text: str) -> Quick | None:
     """The instant command in what was said, or None to let the AI handle it."""
     cmd = _strip(text)
     if not cmd or len(cmd.split()) > 7:
         return None
-    for finder in (_focus, _media, _music, _theme, _apps):
+    for finder in (_window, _focus, _media, _music, _theme, _song, _apps):
         try:
             found = finder(cmd)
         except Exception:
@@ -263,6 +325,6 @@ def common_lines() -> list[str]:
     from . import focus
 
     lines += [focus.REPLY_EN, focus.REPLY_ES]
-    lines += ["Back on.", "Seguimos.", "Music coming up.", "Marchando la música.",
+    lines += ["I'm back.", "Aquí estoy.", "Back on.", "Seguimos.", "Music coming up.", "Marchando la música.",
               "No hay nada sonando ahora mismo."]
     return lines
