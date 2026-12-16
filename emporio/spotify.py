@@ -210,13 +210,19 @@ def play_uri(uri: str) -> int:
     return _call("PUT", "/me/player/play", params={"device_id": device}, json=body).status_code
 
 
-def clean_query(query: str) -> str:
-    """'Passion Fruit by Drake' -> 'Passion Fruit Drake' (search engines like it plain)."""
+def deezer_queries(query: str) -> list[str]:
+    """'Passion Fruit by Drake' -> an exact title + artist search first, then the plain words.
+    ('Stand by Me' still works: the plain search comes next.)"""
     import re
 
-    q = re.sub(r"\b(?:by|from|de)\s+(?=\S)", "", query.strip(), count=1, flags=re.I) \
-        if re.search(r"\s(?:by|from)\s", query, re.I) else query.strip()
-    return re.sub(r"\s+", " ", q).strip(" .,!?")
+    q = re.sub(r"\s+", " ", query).strip(" .,!?")
+    out = []
+    m = re.fullmatch(r"(.+?)\s+by\s+(.+)", q, flags=re.I)
+    if m:
+        out.append(f'track:"{m.group(1)}" artist:"{m.group(2)}"')
+    if q:
+        out.append(q)
+    return out
 
 
 def find_free(query: str) -> dict[str, Any] | None:
@@ -224,15 +230,18 @@ def find_free(query: str) -> dict[str, Any] | None:
 
     Deezer's open search finds the song (no account needed), and song.link turns it
     into the same song on Spotify. Takes about half a second."""
-    q = clean_query(query)
-    if not q:
+    import re
+
+    hit = None
+    for q in deezer_queries(query):
+        resp = requests.get("https://api.deezer.com/search", params={"q": q, "limit": 1}, timeout=5)
+        resp.raise_for_status()
+        items = resp.json().get("data") or []
+        if items:
+            hit = items[0]
+            break
+    if not hit:
         return None
-    resp = requests.get("https://api.deezer.com/search", params={"q": q, "limit": 1}, timeout=5)
-    resp.raise_for_status()
-    items = resp.json().get("data") or []
-    if not items:
-        return None
-    hit = items[0]
     link = hit.get("link") or f"https://www.deezer.com/track/{hit.get('id')}"
     resp = requests.get("https://api.song.link/v1-alpha.1/links",
                         params={"url": link, "userCountry": "ES"}, timeout=6)
@@ -240,11 +249,11 @@ def find_free(query: str) -> dict[str, Any] | None:
     spot = (resp.json().get("linksByPlatform") or {}).get("spotify") or {}
     uri = spot.get("nativeAppUriDesktop") or ""
     if not uri.startswith("spotify:track:"):
-        m = __import__("re").search(r"track/([A-Za-z0-9]{10,})", spot.get("url", ""))
+        m = re.search(r"track/([A-Za-z0-9]{10,})", spot.get("url", ""))
         if not m:
             return None
         uri = f"spotify:track:{m.group(1)}"
-    return {"type": "track", "uri": uri, "name": hit.get("title", q),
+    return {"type": "track", "uri": uri, "name": hit.get("title", query),
             "by": (hit.get("artist") or {}).get("name", "")}
 
 

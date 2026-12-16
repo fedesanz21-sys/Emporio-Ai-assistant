@@ -210,9 +210,10 @@ def test_volume_parsing():
 
 # ------------------------------------------------------------- play the song
 
-def test_song_queries_are_cleaned():
-    assert sp.clean_query("Passion Fruit by Drake") == "Passion Fruit Drake"
-    assert sp.clean_query("passion fruit drake.") == "passion fruit drake"
+def test_song_queries():
+    assert sp.deezer_queries("Passion Fruit by Drake") == ['track:"Passion Fruit" artist:"Drake"',
+                                                           "Passion Fruit by Drake"]
+    assert sp.deezer_queries("passion fruit drake.") == ["passion fruit drake"]
 
 
 def test_song_is_found_without_spotify_sign_in(monkeypatch):
@@ -242,7 +243,7 @@ def test_song_is_found_without_spotify_sign_in(monkeypatch):
     found = sp.find("Passion Fruit by Drake")
     assert found == {"type": "track", "uri": "spotify:track:5mCPDVBb16L4XQwDdbRUpz",
                      "name": "Passionfruit", "by": "Drake"}
-    assert calls[0][1]["q"] == "Passion Fruit Drake"
+    assert calls[0][1]["q"] == 'track:"Passion Fruit" artist:"Drake"'
     assert calls[1][1]["url"] == "https://www.deezer.com/track/1"
 
 

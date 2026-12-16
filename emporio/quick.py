@@ -251,7 +251,9 @@ def _song(cmd: str) -> Quick | None:
         what = k.group(2)
     from . import pc_control as pc
 
-    title = what.title() if what.islower() else what
+    title = re.sub(r"\b(By|De|On|The|In|Of)\b", lambda m: m.group(1).lower(),
+                   what.title() if what.islower() else what)
+    title = title[:1].upper() + title[1:]
     return Quick(
         "play_spotify", {"query": what, "kind": kind}, f"Playing {title}.", f"Poniendo {title}.",
         run=lambda: pc.spotify(what, kind), background=True,
