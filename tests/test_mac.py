@@ -33,8 +33,8 @@ class FakeMac:
 
     def popen(self, args, **kw):
         self.launched.append(list(args))
-        if args[:2] == ["open", "-a"]:
-            self.running.add(args[2])
+        if args[0] == "open" and "-a" in args:
+            self.running.add(args[args.index("-a") + 1])
 
     def run(self, args, **kw):
         self.killed.append(list(args))
@@ -104,23 +104,52 @@ def test_media_controls(mac):
     assert "output muted" in mac.scripts[-1]
 
 
-def test_spotify_without_api_opens_search(mac, monkeypatch):
+def test_spotify_nothing_found_opens_search(mac, monkeypatch):
+    from emporio import spotify as sp
+
+    monkeypatch.setattr(sp, "find", lambda q, k: None)
+    out = mc.spotify("Bad Bunny", "artist")
+    assert ["open", "-g", "-a", "Spotify"] in mac.launched
+    assert mac.launched[-1] == ["open", "spotify:search:Bad%20Bunny"]
+    assert "Opened Spotify search" in out
+
+
+def test_spotify_plays_the_song_without_premium(mac, monkeypatch):
+    """'Play Passion Fruit Drake' really starts the song: the Spotify app is told to play it."""
     from emporio import spotify as sp
 
     monkeypatch.setattr(sp, "configured", lambda: False)
-    out = mc.spotify("Bad Bunny", "artist")
-    assert ["open", "-a", "Spotify"] in mac.launched
-    assert mac.launched[-1] == ["open", "spotify:search:Bad%20Bunny"]
-    assert "connect_spotify.command" in out
+    monkeypatch.setattr(sp, "find", lambda q, k: {"type": "track", "uri": "spotify:track:5mCPDVBb16L4XQwDdbRUpz",
+                                                  "name": "Passionfruit", "by": "Drake"})
+    mac.running.add("Spotify")
+    out = mc.spotify("Passion Fruit Drake")
+    assert mac.scripts[-1] == 'tell application "Spotify" to play track "spotify:track:5mCPDVBb16L4XQwDdbRUpz"'
+    assert out == "Playing Passionfruit by Drake on Spotify."
+    assert not any("spotify:search" in " ".join(a) for a in mac.launched)
 
 
 def test_spotify_with_api_plays(mac, monkeypatch):
     from emporio import spotify as sp
 
     monkeypatch.setattr(sp, "configured", lambda: True)
-    monkeypatch.setattr(sp, "play", lambda q, k: f"Playing {q}.")
+    monkeypatch.setattr(sp, "find", lambda q, k: {"type": "track", "uri": "spotify:track:abc1234567",
+                                                  "name": "Blinding Lights", "by": "The Weeknd"})
+    monkeypatch.setattr(sp, "play_uri", lambda uri: 204)
     mac.running.add("Spotify")
-    assert mc.spotify("Blinding Lights", "track") == "Playing Blinding Lights."
+    assert mc.spotify("Blinding Lights", "track") == "Playing Blinding Lights by The Weeknd on Spotify."
+    assert not any("play track" in x for x in mac.scripts)
+
+
+def test_spotify_without_premium_falls_back_to_the_app(mac, monkeypatch):
+    from emporio import spotify as sp
+
+    monkeypatch.setattr(sp, "configured", lambda: True)
+    monkeypatch.setattr(sp, "find", lambda q, k: {"type": "track", "uri": "spotify:track:abc1234567",
+                                                  "name": "Blinding Lights", "by": "The Weeknd"})
+    monkeypatch.setattr(sp, "play_uri", lambda uri: 403)  # not Premium
+    mac.running.add("Spotify")
+    assert mc.spotify("Blinding Lights").startswith("Playing Blinding Lights")
+    assert mac.scripts[-1] == 'tell application "Spotify" to play track "spotify:track:abc1234567"'
 
 
 def test_spotify_no_query_presses_play(mac):

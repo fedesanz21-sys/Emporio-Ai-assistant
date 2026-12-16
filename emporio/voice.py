@@ -1,4 +1,5 @@
-"""Emporio's voice: ElevenLabs if a key is set, otherwise free Microsoft neural voices."""
+"""Emporio's voice: ElevenLabs (a real, deep human voice) if a key is set, otherwise
+the Mac's own voice or free Microsoft neural voices."""
 
 from __future__ import annotations
 
@@ -27,16 +28,70 @@ def _clean_for_speech(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_ELEVEN = "https://api.elevenlabs.io/v1"
+_eleven_session: requests.Session | None = None
+_eleven_off_until = 0.0  # out of credits or a bad key: use the free voice for a while
+_eleven_used_at = 0.0
+
+
+def _session() -> requests.Session:
+    """One kept-open connection: saves the connection setup on every sentence."""
+    global _eleven_session
+    if _eleven_session is None:
+        _eleven_session = requests.Session()
+        _eleven_session.headers["xi-api-key"] = settings.elevenlabs_api_key
+    return _eleven_session
+
+
+def eleven_on() -> bool:
+    return bool(settings.elevenlabs_api_key and settings.elevenlabs_voice_id) \
+        and time.time() >= _eleven_off_until
+
+
 def _elevenlabs(text: str) -> bytes:
-    resp = requests.post(
-        f"https://api.elevenlabs.io/v1/text-to-speech/{settings.elevenlabs_voice_id}",
-        params={"output_format": "mp3_44100_128"},
-        headers={"xi-api-key": settings.elevenlabs_api_key, "accept": "audio/mpeg"},
-        json={"text": text, "model_id": settings.elevenlabs_model},
-        timeout=30,
+    """A WAV file of text in the ElevenLabs voice. Raw audio comes back (nothing to
+    unpack), from the fastest model, so the first words are ready in a few tenths of a second."""
+    global _eleven_off_until, _eleven_used_at
+    resp = _session().post(
+        f"{_ELEVEN}/text-to-speech/{settings.elevenlabs_voice_id}/stream",
+        params={"output_format": f"pcm_{PLAY_RATE}"},
+        json={
+            "text": text,
+            "model_id": settings.elevenlabs_model,
+            # A little looser than default: sounds more like someone talking than reading.
+            "voice_settings": {"stability": 0.4, "similarity_boost": 0.8, "style": 0.0,
+                               "use_speaker_boost": True},
+        },
+        timeout=20,
     )
+    _eleven_used_at = time.time()
+    if resp.status_code in (401, 402, 403, 429):
+        # Bad key or the month's free characters are used up: the free voice takes over
+        # for a while instead of failing on every sentence.
+        _eleven_off_until = time.time() + 600
+        log.warning("ElevenLabs said %s (%s); using the free voice for 10 minutes",
+                    resp.status_code, resp.text[:200])
     resp.raise_for_status()
-    return resp.content
+    pcm = np.frombuffer(resp.content[: len(resp.content) // 2 * 2], dtype="<i2")
+    if pcm.size == 0:
+        raise RuntimeError("ElevenLabs sent no sound")
+    return _wav_bytes(pcm.astype(np.float32) / 32768.0)
+
+
+def warm_elevenlabs() -> None:
+    """Open the connection while you're still talking, so the first sentence goes straight out."""
+    if not eleven_on() or time.time() - _eleven_used_at < 20:
+        return
+
+    def work() -> None:
+        global _eleven_used_at
+        try:
+            _session().get(f"{_ELEVEN}/models", timeout=5)
+            _eleven_used_at = time.time()
+        except Exception:
+            log.debug("ElevenLabs warm-up failed", exc_info=True)
+
+    threading.Thread(target=work, name="eleven-warm", daemon=True).start()
 
 
 _SPANISH_HINTS = set(
@@ -165,6 +220,9 @@ _last_warm = 0.0
 def warm_voice() -> None:
     """Wake the Mac's speech engine while you talk, so his first words come out at once."""
     global _last_warm
+    if eleven_on():
+        warm_elevenlabs()
+        return
     if _engine() != "mac" or time.time() - _last_warm < 60:
         return
     _last_warm = time.time()
@@ -232,7 +290,7 @@ def live_mac_voice(text: str, spanish: bool) -> str | None:
     Speaking live starts in a fraction of a second, because `say` plays while it's still
     working out the rest. Lines saved earlier (common replies) still play from the file.
     """
-    if settings.elevenlabs_api_key and settings.elevenlabs_voice_id:
+    if eleven_on():
         return None
     if _engine() != "mac":
         return None
@@ -283,9 +341,9 @@ def estimated_envelope(text: str) -> tuple[list[float], float]:
 
 
 def synthesize(text: str, spanish: bool | None = None) -> bytes:
-    if settings.elevenlabs_api_key and settings.elevenlabs_voice_id:
+    if eleven_on():
         try:
-            engine = f"11|{settings.elevenlabs_voice_id}|{settings.elevenlabs_model}"
+            engine = f"11pcm|{settings.elevenlabs_voice_id}|{settings.elevenlabs_model}"
             return _cached(engine, text, lambda: _elevenlabs(text))
         except Exception as exc:
             log.warning("ElevenLabs failed, using backup voice: %s", exc)

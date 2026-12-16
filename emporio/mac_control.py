@@ -186,36 +186,98 @@ def resume() -> str:
     return f"Playing on {player}."
 
 
+def _frontmost():
+    """The app in front right now (no permission needed), to give the screen back to it."""
+    try:
+        from AppKit import NSWorkspace  # comes with pywebview on a Mac
+
+        return NSWorkspace.sharedWorkspace().frontmostApplication()
+    except Exception:
+        return None
+
+
+def _give_back_focus(app) -> None:
+    """Spotify jumps to the front when it starts a song: put back what you were using."""
+    if app is None:
+        return
+    try:
+        if (app.localizedName() or "").lower() != "spotify":
+            app.activateWithOptions_(1 << 1)  # NSApplicationActivateIgnoringOtherApps
+    except Exception:
+        log.debug("Couldn't give the focus back", exc_info=True)
+
+
+def _playing(found: dict) -> str:
+    from . import spotify as sp
+
+    kind = "" if found.get("type") == "track" else f"the {found.get('type')} "
+    return f"Playing {kind}{sp.label(found)} on Spotify."
+
+
+def play_spotify_uri(uri: str) -> None:
+    """Start a song (or album / playlist) in the Spotify app. Works without Premium."""
+    osascript(f'tell application "Spotify" to play track {_as_string(uri)}', timeout=10)
+
+
+def _start_spotify() -> None:
+    was_running = is_running("Spotify")
+    if was_running:
+        return
+    subprocess.Popen(["open", "-g", "-a", "Spotify"])  # -g: open without jumping in front
+    for _ in range(30):
+        time.sleep(0.5)
+        if is_running("Spotify"):
+            break
+    time.sleep(2.0)  # the app needs a moment before it takes commands
+
+
 def spotify(query: str = "", kind: str = "any") -> str:
+    from concurrent.futures import ThreadPoolExecutor
+
     from . import spotify as sp
 
     if not is_installed("Spotify"):
         return "Spotify isn't installed on this Mac. It's free at spotify.com/download."
-    was_running = is_running("Spotify")
-    subprocess.Popen(["open", "-a", "Spotify"])
-    if not was_running:
-        for _ in range(20):
-            time.sleep(0.5)
-            if is_running("Spotify"):
-                break
-        time.sleep(2.5)
     query = query.strip()
-    if query:
+    if not query:
+        _start_spotify()
+        try:
+            osascript('tell application "Spotify" to play')
+            return "Opened Spotify and started the music."
+        except Exception as exc:
+            return f"Opened Spotify, but couldn't press play ({exc}). macOS may be asking for permission."
+
+    front = _frontmost()
+    # Look the song up while Spotify opens, so neither waits for the other.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        lookup = pool.submit(sp.find, query, kind)
+        _start_spotify()
+        try:
+            found = lookup.result(timeout=15)
+        except Exception as exc:
+            log.warning("Couldn't look up %r: %s", query, exc)
+            found = None
+
+    if found:
+        # With Spotify Premium + connect_spotify, the Web API plays it; otherwise (or if
+        # that's refused) the Spotify app itself is told to play it.
         if sp.configured():
             try:
-                return sp.play(query, kind)
+                if sp.play_uri(found["uri"]) in (200, 202, 204):
+                    return _playing(found)
             except Exception as exc:
-                log.warning("Spotify API failed: %s", exc)
-        subprocess.Popen(["open", "spotify:search:" + quote(query)])
-        return (
-            f"Opened Spotify search for '{query}'. Playing a chosen song by voice needs "
-            "Spotify Premium and connect_spotify.command; until then the user clicks the result."
-        )
-    try:
-        osascript('tell application "Spotify" to play')
-        return "Opened Spotify and started the music."
-    except Exception as exc:
-        return f"Opened Spotify, but couldn't press play ({exc}). macOS may be asking for permission."
+                log.info("Spotify Web API play failed (%s); asking the app", exc)
+        try:
+            play_spotify_uri(found["uri"])
+            _give_back_focus(front)
+            return _playing(found)
+        except Exception as exc:
+            log.warning("Spotify app didn't play %s: %s", found["uri"], exc)
+            return (f"Found {sp.label(found)}, but Spotify didn't start it ({exc}). macOS may be "
+                    "asking for permission to control Spotify: click OK and ask again.")
+    subprocess.Popen(["open", "spotify:search:" + quote(query)])
+    return (f"Opened Spotify search for '{query}': I couldn't find the exact song, "
+            "so the user picks it from the results.")
 
 
 def now_playing() -> str:

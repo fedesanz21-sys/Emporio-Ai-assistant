@@ -114,7 +114,7 @@ def fill_defaults(name: str, args: dict[str, Any]) -> dict[str, Any]:
 # need to wait for a second trip to the AI just to say "done".
 ACTION_TOOLS = {
     "open_app", "close_app", "open_website", "play_spotify", "media_control",
-    "set_theme", "close_panel", "concentrate_mode",
+    "set_theme", "close_panel", "concentrate_mode", "show_emporio",
 }
 _TROUBLE = ("couldn't", "can't", "cannot", "isn't", "no app", "nothing", "error", "won't",
             "may ", "needs", "unknown", "not ", "failed", "denied", "only work")
@@ -131,6 +131,8 @@ def action_went_fine(output: str) -> bool:
 
 
 def confirmation(name: str, args: dict[str, Any], output: str, spanish: bool) -> str:
+    if name == "show_emporio":
+        return "Aquí estoy." if spanish else "I'm back."
     if not spanish:
         return output.strip()
     if name == "open_app":
@@ -343,7 +345,9 @@ class FreeBrain:
                 {"type": "text", "text": (
                     f"{message.get('_tag', '')} The recording above is what was actually said: "
                     f"go by what you hear in it. A tiny speech model guessed \"{heard}\", which "
-                    "is often wrong. If you can't make out a clear request, don't use a tool.")},
+                    "is often wrong. Music may be playing in the background: ignore any singing or "
+                    "song lyrics and only follow the person talking to you. If you can't make out a "
+                    "clear request, don't use a tool.")},
             ],
         }
 
