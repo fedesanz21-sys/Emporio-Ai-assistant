@@ -36,7 +36,7 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 
 He understands English and Spanish and answers in the language you spoke. Right after he talks, you have 8 seconds to answer without saying his name again. Say just "Emporio" and take your time: he waits up to 20 seconds for your question (even through an "um..."), and a sentence that stops halfway ("what's the...") waits for the rest. The chat shows your words as Gemini heard them, which is much closer to what you really said than the quick local guess.
 
-**Music playing?** The moment he hears his name, Spotify (or Music) turns down to a whisper, so the song's lyrics don't get mixed into what you say, and it comes back when he's done answering. Words sung before his name are ignored. `DUCK_MUSIC=false` switches this off.
+**Music playing?** The moment he hears his name, Spotify (or Music) turns down to a whisper, so the song's lyrics don't get mixed into what you say, and it comes back when he's done answering. Words sung before his name are ignored. While music plays he only listens once he hears his name: talking or singing along doesn't wake him or touch the music, and the usual "answer without his name" window is off until the music stops. `DUCK_MUSIC=false` switches this off.
 
 When new homework shows up in Classroom or a new important email arrives, he tells you out loud (silently between 23:00 and 8:00; it still shows on screen).
 

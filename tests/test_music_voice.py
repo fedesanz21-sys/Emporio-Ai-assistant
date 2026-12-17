@@ -99,11 +99,54 @@ def test_music_sentence_keeps_only_the_part_for_him(monkeypatch):
     assert woke == [1]  # missed while talking: turned down now
 
 
-def test_answering_him_over_music_turns_it_down_at_once():
+def test_question_after_his_name_over_music_turns_it_down_at_once():
     e, _, woke = _ears([], music=True)
-    e._follow_up_until = ears_mod.time.time() + 5
+    e._name_until = ears_mod.time.time() + 5
     e._begin()
     assert woke == [1] and e.talking
+
+
+def test_talking_over_music_without_his_name_does_nothing(monkeypatch):
+    """Right after he answers, music back on: chatting or singing along doesn't wake him."""
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    e, heard, woke = _ears(["what time is it"], music=True)
+    e._follow_up_until = ears_mod.time.time() + 5  # the usual no-name window
+    e._begin()
+    assert woke == []  # music stays up
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert heard[0][1] is False  # ignored
+
+
+def test_without_music_the_no_name_window_still_works(monkeypatch):
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    e, heard, _ = _ears(["what about tomorrow"], music=False)
+    e._follow_up_until = ears_mod.time.time() + 5
+    e._speech_started = ears_mod.time.time()
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert heard[0][1] is True
+
+
+def test_name_then_question_over_music(monkeypatch):
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    names = []
+    e = ears_mod.Ears(on_heard=lambda *a: heard.append(a), on_state=lambda s: None,
+                      on_name_only=lambda: names.append(1), music_on=lambda: True, on_wake=lambda: None)
+    heard = []
+    e._model = FakeModel(["Emporio.", "what time is it"])
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert names == [1] and e._name_until > ears_mod.time.time()
+    e._speech_started = ears_mod.time.time()
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert heard[0][0] == "what time is it" and heard[0][1] is True
+    assert e._name_until == 0.0  # next time over music needs his name again
+
+
+def test_song_words_dont_sound_like_his_name_over_music():
+    wake = settings.wake_words
+    assert not ears_mod.find_wake("we built an empire", wake, strict=True)
+    assert not ears_mod.find_wake("imperial march", wake, strict=True)
+    for said in ["Emporio, next song", "Imperio pon Tusa", "Emporium play Drake", "em porio what's up"]:
+        assert ears_mod.find_wake(said, wake, strict=True), said
 
 
 def test_no_music_no_extra_work():

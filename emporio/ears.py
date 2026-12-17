@@ -40,14 +40,22 @@ def _normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9' ]+", " ", text)
 
 
-def find_wake(text: str, wake_words: list[str]) -> bool:
-    """True if the sentence addresses the assistant by name (fuzzy, accent-proof)."""
+def find_wake(text: str, wake_words: list[str], strict: bool = False) -> bool:
+    """True if the sentence addresses the assistant by name (fuzzy, accent-proof).
+
+    strict (while music plays): only the known spellings, or something very close to his
+    real name, so song words like "empire" don't wake him."""
     words = _normalize(text).split()
     targets = [_normalize(w).strip() for w in wake_words]
+    name = _normalize(settings.assistant_name).strip()
     candidates = words + [a + b for a, b in zip(words, words[1:])]  # "em porio"
     for cand in candidates:
         cand = cand.strip("'")
         if len(cand) < 5:
+            continue
+        if strict:
+            if cand in targets or difflib.SequenceMatcher(None, cand, name).ratio() >= 0.86:
+                return True
             continue
         for t in targets:
             if cand == t or difflib.SequenceMatcher(None, cand, t).ratio() >= 0.8:
@@ -200,6 +208,9 @@ class Ears:
         self._paused = threading.Event()  # set while Emporio is talking
         self.muted = False
         self._follow_up_until = 0.0
+        # After you say just "Emporio": your question comes next. While music plays this is
+        # the only time he listens without hearing his name in the same sentence.
+        self._name_until = 0.0
         self._speech_started = 0.0
         self._stop = threading.Event()
         self._model = None
@@ -375,7 +386,7 @@ class Ears:
                 in_speech = False
                 self.talking = False
                 pre_roll = []
-                if self._music_utt and not self._woke and self._speech_started >= self._follow_up_until:
+                if self._music_utt and not self._woke and self._speech_started >= self._name_until:
                     # Only the song so far: just check its last seconds for his name
                     # instead of writing out the whole song (that would make him slow).
                     speech = speech[-int(_SPOT_WINDOW_S * SAMPLE_RATE / FRAME) - spot_every:]
@@ -399,8 +410,9 @@ class Ears:
                 self.on_speech_begin()
             except Exception:
                 log.debug("speech-begin hook failed", exc_info=True)
-        # Answering him (no name needed): turn the music down straight away.
-        if self._speech_started < self._follow_up_until and self._music_playing():
+        # Your question right after "Emporio": turn the music down straight away.
+        # (Anything else over music waits until his name is heard.)
+        if self._speech_started < self._name_until and self._music_playing():
             self._music_utt = True
             self._wake()
 
@@ -438,7 +450,7 @@ class Ears:
             log.debug("Listening for the name failed", exc_info=True)
             return None
         text = " ".join(s.text.strip() for s in segments)
-        if not find_wake(text, settings.wake_words):
+        if not find_wake(text, settings.wake_words, strict=True):
             return None
         log.info("Heard his name over the music; turning it down")
         self._wake()
@@ -484,7 +496,8 @@ class Ears:
             audio = np.concatenate([first, np.zeros(SAMPLE_RATE // 4, dtype=np.float32), audio])
             final = True
         follow_up = self._speech_started < self._follow_up_until
-        music = self._music_utt
+        name_wait = self._speech_started < self._name_until
+        music = self._music_utt or self._music_playing()
         audio = clean_audio(audio)
         if settings.language in ("en", "es"):
             lang = settings.language
@@ -515,8 +528,10 @@ class Ears:
         log.info("Transcribed %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, self.last_transcribe_s)
         if not text or len(_normalize(text).strip()) < 2:
             return
-        named = find_wake(text, settings.wake_words)
-        addressed = named or follow_up
+        named = find_wake(text, settings.wake_words, strict=music)
+        # With music on, only his name (or the question right after it) counts: the
+        # usual "answer without his name" window is off, so songs and chatter are ignored.
+        addressed = named or name_wait or (follow_up and not music)
         if music and named:
             text = from_the_name(text, settings.wake_words)  # drop the lyrics before his name
             if not self._woke:
@@ -526,6 +541,7 @@ class Ears:
             log.info("Heard his name; waiting for the question")
             # Take your time: he keeps listening for the question without the name.
             self._follow_up_until = time.time() + max(settings.follow_up_seconds, _NAME_WAIT_S)
+            self._name_until = self._follow_up_until
             if self.on_name_only:
                 self.on_name_only()
             return
@@ -534,10 +550,12 @@ class Ears:
             log.info("Sounds unfinished (%s); waiting for the rest", text)
             self._pending = (audio, time.time())
             self._follow_up_until = time.time() + _UNFINISHED_WAIT_S + 1
+            self._name_until = self._follow_up_until  # the rest of it counts, music or not
             return
         log.info("Heard (%s): %s", "to me" if addressed else "ignored", text)
         if addressed:
             self._follow_up_until = 0.0
+            self._name_until = 0.0
         # The language is only passed on when it was really detected (not forced).
         language = getattr(info, "language", None) if lang is None else (
             lang if settings.language in ("en", "es") else None)
