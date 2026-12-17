@@ -507,19 +507,31 @@ def _filtered(chunks):
 
 
 def test_chat_shows_what_gemini_heard():
-    out, got = _filtered(["<he", "ard>What time", " is it?</heard>", " It's 9:15."])
-    assert out == "It's 9:15." and got == ["What time is it?"]
-    out, got = _filtered(["  <heard>Pon Tusa</heard>Poniendo Tusa."])
-    assert out == "Poniendo Tusa." and got == ["Pon Tusa"]
+    out, got = _filtered(["It's 9:15.", "<he", "ard>What time", " is it?</heard>"])
+    assert out.strip() == "It's 9:15." and got == ["What time is it?"]
+    out, got = _filtered(["Poniendo Tusa. <heard>Pon Tusa</heard>"])
+    assert out.strip() == "Poniendo Tusa." and got == ["Pon Tusa"]
+    out, got = _filtered(["  <heard>Pon Tusa</heard>Poniendo Tusa."])  # at the start works too
+    assert out.strip() == "Poniendo Tusa." and got == ["Pon Tusa"]
+
+
+def test_first_sentence_isnt_held_back_by_the_tag():
+    from emporio.free_brain import HeardFilter
+
+    f = HeardFilter()
+    assert f.feed("It's 9:15.") == "It's 9:15."
+    assert f.feed("<hea") == " "  # sentence ends now, so he can say it at once
 
 
 def test_answer_without_the_tag_is_untouched():
     out, got = _filtered(["It's ", "sunny."])
     assert out == "It's sunny." and got == []
     out, got = _filtered(["<", "b>bold</b>"])
-    assert out == "<b>bold</b>" and got == []
+    assert out.strip() == "<b>bold</b>" and got == []
+    out, got = _filtered(["2 < 3"])
+    assert out.strip() == "2 < 3"
     out, got = _filtered(["<heard>never closed"])
-    assert out == "" and got == []  # never spoken out loud
+    assert out.strip() == "" and got == []  # never spoken out loud
 
 
 def test_heard_text_replaces_the_rough_guess(monkeypatch):
@@ -538,7 +550,7 @@ def test_heard_text_replaces_the_rough_guess(monkeypatch):
     spoken, heard = [], []
     reply = b.respond("play passion fruit dray", "en", np.ones(1600, dtype=np.float32),
                       on_text=spoken.append, on_heard=heard.append)
-    assert reply == "Sure." and "".join(spoken) == "Sure."
+    assert reply.strip() == "Sure." and "".join(spoken).strip() == "Sure."
     assert heard == ["Play Passionfruit by Drake"]
     user = [m for m in b.messages if m["role"] == "user"][-1]
     assert user["content"].endswith("Play Passionfruit by Drake")  # remembered right too
@@ -560,13 +572,14 @@ def test_name_then_thinking_waits_for_you(said, monkeypatch):
     assert e._follow_up_until - ears_mod.time.time() > 15  # time to think
 
 
-@pytest.mark.parametrize("said", ["Emporio, what's the", "Emporio, play", "Emporio, ponme",
-                                  "Emporio, what's the weather in"])
+@pytest.mark.parametrize("said", ["Emporio, what's the", "Emporio, open the", "Emporio, ponme la",
+                                  "Emporio, play some songs from the"])
 def test_half_sentence_waits_for_the_rest(said):
     assert ears_mod._looks_unfinished(said)
 
 
 def test_full_sentences_go_straight_through():
     for said in ["Emporio, what time is it?", "Emporio, open Spotify", "Emporio, play Passionfruit by Drake",
-                  "Emporio, what's the weather like"]:
+                  "Emporio, what's the weather like", "Emporio, turn it on", "Emporio, what is this",
+                  "Emporio, what's on", "Emporio, can you play"]:
         assert not ears_mod._looks_unfinished(said)
