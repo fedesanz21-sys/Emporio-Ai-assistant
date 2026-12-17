@@ -294,6 +294,12 @@
           addMessage(msg.role, msg.text, { time: msg.time });
           if (msg.role === "assistant") showCaption(msg.text);
           break;
+        case "heard": {
+          // What you really said (Gemini heard it better than the quick local guess).
+          const mine = $("messages").querySelectorAll(".msg.user .text");
+          if (mine.length) mine[mine.length - 1].textContent = msg.text;
+          break;
+        }
         case "tool": {
           const f = TOOL_LABEL[msg.name];
           addMessage("tool", f ? f(msg.args || {}) : msg.name);

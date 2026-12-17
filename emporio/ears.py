@@ -144,11 +144,21 @@ def _warm(model) -> None:
         log.debug("Whisper warm-up failed", exc_info=True)
 
 
-_UNFINISHED_WAIT_S = 2.0  # how long he waits for the rest of a sentence that stopped midway
+_UNFINISHED_WAIT_S = 2.5  # how long he waits for the rest of a sentence that stopped midway
+# After just his name ("Emporio..."), he waits this long for you to think and ask.
+_NAME_WAIT_S = 20.0
 _DANGLING = {
     "the", "a", "an", "to", "and", "or", "but", "of", "for", "with", "my", "your", "about",
-    "if", "so", "because", "um", "uh", "de", "el", "la", "los", "las", "y", "o", "que",
-    "por", "para", "con", "mi", "tu", "un", "una", "del", "al",
+    "if", "so", "because", "um", "uh", "umm", "uhh", "hmm", "what", "what's", "whats",
+    "how", "is", "are", "can", "could", "would", "should", "play", "open", "tell", "in", "on",
+    "at", "from", "this", "that", "some", "de", "el", "la", "los", "las", "y", "o", "que",
+    "por", "para", "con", "mi", "tu", "un", "una", "del", "al", "en", "como", "cual", "pon",
+    "ponme", "abre", "dime", "es",
+}
+# Thinking noises after his name: still just his name, so he keeps waiting.
+_THINKING = {
+    "um", "umm", "uh", "uhh", "uhm", "hmm", "hm", "mm", "mhm", "so", "like", "wait", "well",
+    "let", "me", "think", "see", "bro", "yeah", "eh", "este", "pues", "a", "ver", "bueno",
 }
 
 
@@ -167,7 +177,8 @@ def _just_the_name(text: str) -> bool:
     """'Emporio.' / 'Hey Emporio?' with nothing after it."""
     from .quick import _strip
 
-    return len(_strip(text)) < 2
+    rest = [w for w in _strip(text).split() if w not in _THINKING]
+    return len(" ".join(rest)) < 2
 
 
 class Ears:
@@ -512,8 +523,9 @@ class Ears:
                 self._wake()
         if named and _just_the_name(text):
             # Only his name: wait for the question instead of answering "Emporio." on its own.
-            log.info("Heard his name; listening for the question")
-            self._follow_up_until = time.time() + settings.follow_up_seconds
+            log.info("Heard his name; waiting for the question")
+            # Take your time: he keeps listening for the question without the name.
+            self._follow_up_until = time.time() + max(settings.follow_up_seconds, _NAME_WAIT_S)
             if self.on_name_only:
                 self.on_name_only()
             return

@@ -60,6 +60,15 @@ def day_part(hour: int) -> str:
 _HISTORY = 30
 
 
+def _accepts(fn: Any, name: str) -> bool:
+    import inspect
+
+    try:
+        return name in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 class Emporio:
     def __init__(self) -> None:
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -217,7 +226,9 @@ class Emporio:
             chime()
         self.ducker.duck_soon()
         # No question after all: the music comes back when the listening window ends.
-        self.ducker.release(after=settings.follow_up_seconds + 1)
+        from .ears import _NAME_WAIT_S
+
+        self.ducker.release(after=max(settings.follow_up_seconds, _NAME_WAIT_S) + 1)
         self._set_state("listening")
 
     def _warm_brain(self) -> None:
@@ -319,7 +330,8 @@ class Emporio:
                     marks["text"] = time.time()
                 stream.feed(delta)
 
-            reply = self.brain.respond(text, language, audio, on_text=feed)
+            extra = {"on_heard": self._heard} if _accepts(self.brain.respond, "on_heard") else {}
+            reply = self.brain.respond(text, language, audio, on_text=feed, **extra)
             stream.close()
             if not marks["text"]:
                 marks["text"] = time.time()  # the answer came all at once (after a tool)
@@ -335,6 +347,15 @@ class Emporio:
             speaker.finish()
             if self.voice.failed:
                 self.broadcast({"type": "notice", "text": "Voice output failed. Check the speakers."})
+
+    def _heard(self, said: str) -> None:
+        """Gemini heard your words better than the quick local guess: fix the chat."""
+        for entry in reversed(self.history):
+            if entry["role"] == "user":
+                if entry["text"] != said:
+                    entry["text"] = said
+                    self.broadcast({"type": "heard", "text": said})
+                break
 
     def _quick(self, text: str, language: str | None) -> str | None:
         """Do simple commands at once, without the AI. None means: ask the AI."""

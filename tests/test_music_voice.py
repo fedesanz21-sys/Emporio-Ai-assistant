@@ -450,3 +450,80 @@ def test_song_alone_is_not_written_out_in_full(monkeypatch):
     assert final and final[0] <= 3.2 * ears_mod.SAMPLE_RATE  # not all 8 seconds
     assert any(wt for _, wt in lengths)  # it was listening for his name meanwhile
     assert not any(h[1] for h in heard) and woke == []
+
+
+# ------------------------------------------------- round six: chat text, pauses, speed
+
+def _filtered(chunks):
+    from emporio.free_brain import HeardFilter
+
+    got = []
+    f = HeardFilter(got.append)
+    out = "".join(f.feed(c) for c in chunks) + f.close()
+    return out, got
+
+
+def test_chat_shows_what_gemini_heard():
+    out, got = _filtered(["<he", "ard>What time", " is it?</heard>", " It's 9:15."])
+    assert out == "It's 9:15." and got == ["What time is it?"]
+    out, got = _filtered(["  <heard>Pon Tusa</heard>Poniendo Tusa."])
+    assert out == "Poniendo Tusa." and got == ["Pon Tusa"]
+
+
+def test_answer_without_the_tag_is_untouched():
+    out, got = _filtered(["It's ", "sunny."])
+    assert out == "It's sunny." and got == []
+    out, got = _filtered(["<", "b>bold</b>"])
+    assert out == "<b>bold</b>" and got == []
+    out, got = _filtered(["<heard>never closed"])
+    assert out == "" and got == []  # never spoken out loud
+
+
+def test_heard_text_replaces_the_rough_guess(monkeypatch):
+    from tests.test_free_brain import FakeResp, make
+
+    def streamed(body):
+        lines = [b'data: {"choices":[{"delta":{"content":"<heard>Play Passionfruit"}}]}',
+                 b'data: {"choices":[{"delta":{"content":" by Drake</heard>Sure."}}]}', b"data: [DONE]"]
+        r = FakeResp(200, {})
+        r.iter_lines = lambda: iter(lines)
+        return r
+
+    monkeypatch.setattr(settings, "gemini_api_key", "g")
+    monkeypatch.setattr(settings, "brain_provider", "gemini")
+    b, sent = make(monkeypatch, [streamed])
+    spoken, heard = [], []
+    reply = b.respond("play passion fruit dray", "en", np.ones(1600, dtype=np.float32),
+                      on_text=spoken.append, on_heard=heard.append)
+    assert reply == "Sure." and "".join(spoken) == "Sure."
+    assert heard == ["Play Passionfruit by Drake"]
+    user = [m for m in b.messages if m["role"] == "user"][-1]
+    assert user["content"].endswith("Play Passionfruit by Drake")  # remembered right too
+    sent_text = sent[0]["body"]["messages"][-1]["content"][1]["text"]
+    assert "<heard>" in sent_text
+
+
+@pytest.mark.parametrize("said", ["Emporio.", "Emporio, um...", "Hey Emporio, hmm", "Emporio, let me think",
+                                  "Emporio, so..."])
+def test_name_then_thinking_waits_for_you(said, monkeypatch):
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    names = []
+    e = ears_mod.Ears(on_heard=lambda *a: pytest.fail("answered too soon"), on_state=lambda s: None,
+                      on_name_only=lambda: names.append(1))
+    e._model = FakeModel([said])
+    e._speech_started = 1.0
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert names == [1]
+    assert e._follow_up_until - ears_mod.time.time() > 15  # time to think
+
+
+@pytest.mark.parametrize("said", ["Emporio, what's the", "Emporio, play", "Emporio, ponme",
+                                  "Emporio, what's the weather in"])
+def test_half_sentence_waits_for_the_rest(said):
+    assert ears_mod._looks_unfinished(said)
+
+
+def test_full_sentences_go_straight_through():
+    for said in ["Emporio, what time is it?", "Emporio, open Spotify", "Emporio, play Passionfruit by Drake",
+                  "Emporio, what's the weather like"]:
+        assert not ears_mod._looks_unfinished(said)

@@ -34,7 +34,7 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 
 **Fast replies.** The moment he hears his name you get a short sound so you know he caught it. Gemini's answer is spoken as it arrives: he starts talking after the first sentence instead of waiting for the whole reply. `run_debug.command` shows the timings ("Started talking … after you finished").
 
-He understands English and Spanish and answers in the language you spoke. Right after he talks, you have 8 seconds to answer without saying his name again.
+He understands English and Spanish and answers in the language you spoke. Right after he talks, you have 8 seconds to answer without saying his name again. Say just "Emporio" and take your time: he waits up to 20 seconds for your question (even through an "um..."), and a sentence that stops halfway ("what's the...") waits for the rest. The chat shows your words as Gemini heard them, which is much closer to what you really said than the quick local guess.
 
 **Music playing?** The moment he hears his name, Spotify (or Music) turns down to a whisper, so the song's lyrics don't get mixed into what you say, and it comes back when he's done answering. Words sung before his name are ignored. `DUCK_MUSIC=false` switches this off.
 

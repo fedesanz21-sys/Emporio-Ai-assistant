@@ -197,6 +197,65 @@ def heads_up(name: str, args: dict[str, Any], spanish: bool) -> str:
     return ""
 
 
+class HeardFilter:
+    """Takes "<heard>what you said</heard>" off the front of Gemini's answer.
+
+    Gemini writes down what it heard in the recording (far more accurate than the fast
+    local transcript), so the chat can show your real words. The rest passes on as usual."""
+
+    OPEN, CLOSE = "<heard>", "</heard>"
+
+    def __init__(self, on_heard: Callable[[str], None] | None = None):
+        self.on_heard = on_heard
+        self.buf = ""
+        self.mode = "start"  # start -> inside -> through
+        self.heard: str | None = None
+        self._trim = False  # drop the space right after the tag
+
+    def feed(self, delta: str) -> str:
+        if self.mode == "through":
+            if self._trim:
+                delta = delta.lstrip()
+                self._trim = not delta
+            return delta
+        self.buf += delta
+        if self.mode == "start":
+            head = self.buf.lstrip()
+            if len(head) < len(self.OPEN) and self.OPEN.startswith(head):
+                return ""  # could still be the tag
+            if not head.startswith(self.OPEN):
+                self.mode = "through"
+                out, self.buf = self.buf, ""
+                return out
+            self.mode = "inside"
+            self.buf = head[len(self.OPEN):]
+        end = self.buf.find(self.CLOSE)
+        if end < 0:
+            return ""
+        self.heard = " ".join(self.buf[:end].split())
+        rest = self.buf[end + len(self.CLOSE):].lstrip()
+        self.buf, self.mode = "", "through"
+        self._trim = not rest
+        if self.heard and self.on_heard:
+            try:
+                self.on_heard(self.heard)
+            except Exception:
+                log.debug("heard hook failed", exc_info=True)
+        return rest
+
+    def close(self) -> str:
+        """End of the answer: anything still held back (an unclosed tag) is let through."""
+        out, self.buf = ("" if self.mode == "inside" else self.buf), ""
+        self.mode = "through"
+        return out
+
+    def strip(self, text: str | None) -> str | None:
+        if text is None:
+            return None
+        out = self.feed(text) + self.close()
+        return out
+
+
 def wav_base64(audio: Any, rate: int = 16000) -> str:
     """16 kHz mono float samples -> base64 WAV, the format Gemini listens to."""
     import numpy as np
@@ -262,6 +321,10 @@ class FreeBrain:
         self.tools = openai_tools()
         self._lock = threading.Lock()
         self._no_effort: set[str] = set()  # models that refused the reasoning_effort field
+        # Least thinking first (fastest); a model that refuses a level gets the next one.
+        self._effort_step: dict[str, int] = {}
+        self._heard_filter: HeardFilter | None = None
+        self._on_heard: Callable[[str], None] | None = None
         self._no_audio = False  # set if Gemini ever refuses the recording
         self._audio_msg: dict[str, Any] | None = None  # this turn's user message
         self._audio_b64 = ""
@@ -327,10 +390,25 @@ class FreeBrain:
             "tool_choice": "auto",
             "max_tokens": 4096,
         }
-        effort_ok = route.provider == "gemini" or route.model.startswith("openai/gpt-oss")
-        if effort_ok and route.model not in self._no_effort:
-            body["reasoning_effort"] = "low"  # faster spoken replies
+        levels = self._effort_levels(route)
+        if levels and route.model not in self._no_effort:
+            body["reasoning_effort"] = levels[min(self._effort_step.get(route.model, 0), len(levels) - 1)]
         return body
+
+    @staticmethod
+    def _effort_levels(route: Route) -> list[str]:
+        if route.provider == "gemini":
+            return ["minimal", "low"]  # minimal: barely thinks, answers soonest
+        if route.model.startswith("openai/gpt-oss"):
+            return ["low"]
+        return []
+
+    def _refused_effort(self, route: Route) -> None:
+        step = self._effort_step.get(route.model, 0) + 1
+        if step < len(self._effort_levels(route)):
+            self._effort_step[route.model] = step
+        else:
+            self._no_effort.add(route.model)
 
     def _audio_attached(self, route: Route) -> bool:
         return bool(route.provider == "gemini" and self._audio_msg is not None
@@ -344,7 +422,10 @@ class FreeBrain:
                 {"type": "input_audio", "input_audio": {"data": self._audio_b64, "format": "wav"}},
                 {"type": "text", "text": (
                     f"{message.get('_tag', '')} The recording above is what was actually said: "
-                    f"go by what you hear in it. A tiny speech model guessed \"{heard}\", which "
+                    "go by what you hear in it. Start your reply with exactly what the person said, "
+                    "in the words and language they used (not any song lyrics), between <heard> and "
+                    "</heard>; then answer as usual. "
+                    f"A tiny speech model guessed \"{heard}\", which "
                     "is often wrong. Music may be playing in the background: ignore any singing or "
                     "song lyrics and only follow the person talking to you. If you can't make out a "
                     "clear request, don't use a tool.")},
@@ -363,6 +444,25 @@ class FreeBrain:
             timeout=_TIMEOUT,
             stream=streaming,
         )
+
+    def _emit_text(self, piece: str, text: list[str], filtered: bool = False) -> None:
+        if self._heard_filter is not None and not filtered:
+            piece = self._heard_filter.feed(piece)
+        if not piece:
+            return
+        text.append(piece)
+        self._emitted = True
+        if self._on_text:
+            self._on_text(piece)
+
+    def _got_heard(self, heard: str) -> None:
+        """Gemini wrote down what you said: keep that instead of the rough local guess."""
+        msg = self._audio_msg
+        if msg is not None and msg.get("_heard") != heard:
+            msg["_heard"] = heard
+            msg["content"] = f"{msg.get('_tag', '')} {heard}"
+        if self._on_heard:
+            self._on_heard(heard)
 
     def _read_stream(self, resp: requests.Response) -> dict[str, Any]:
         """Read a streamed answer, passing text on as it arrives."""
@@ -392,10 +492,7 @@ class FreeBrain:
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
                 if delta.get("content"):
-                    text.append(delta["content"])
-                    self._emitted = True
-                    if self._on_text:
-                        self._on_text(delta["content"])
+                    self._emit_text(delta["content"], text)
                 if delta.get("extra_content"):
                     extra = delta["extra_content"]
                 for n, tc in enumerate(delta.get("tool_calls") or []):
@@ -415,6 +512,10 @@ class FreeBrain:
                         entry["function"]["arguments"] = json.dumps(args)
                     elif args:
                         entry["function"]["arguments"] += args
+        if self._heard_filter is not None:
+            rest = self._heard_filter.close()
+            if rest:
+                self._emit_text(rest, text, filtered=True)
         message: dict[str, Any] = {"role": "assistant", "content": "".join(text) or None}
         if calls:
             message["tool_calls"] = [calls[i] for i in sorted(calls)]
@@ -438,19 +539,23 @@ class FreeBrain:
                                     _error_detail(resp))
                         self._no_audio = True
                         resp = self._post(route)
-                    if resp.status_code == 400 and "reasoning" in resp.text.lower() \
-                            and route.model not in self._no_effort:
-                        self._no_effort.add(route.model)
-                        resp = self._post(route)
+                    for _ in range(2):
+                        if resp.status_code == 400 and "reasoning" in resp.text.lower() \
+                                and route.model not in self._no_effort:
+                            self._refused_effort(route)
+                            resp = self._post(route)
                 except requests.RequestException as exc:
                     problems.append(("network", str(exc)))
                     continue
                 if resp.ok:
+                    self._heard_filter = HeardFilter(self._got_heard) if self._audio_attached(route) else None
                     try:
                         if self._on_text is not None:
                             message = self._read_stream(resp)
                         else:
                             message = resp.json()["choices"][0]["message"]
+                            if self._heard_filter is not None:
+                                message["content"] = self._heard_filter.strip(message.get("content"))
                     except (ValueError, KeyError, IndexError, TypeError, requests.RequestException,
                             BrainError) as exc:
                         if self._emitted:  # he already started talking: can't switch models now
@@ -502,6 +607,7 @@ class FreeBrain:
         language: str | None = None,
         audio: Any = None,
         on_text: Callable[[str], None] | None = None,
+        on_heard: Callable[[str], None] | None = None,
     ) -> str:
         from .voice import is_spanish
 
@@ -521,6 +627,7 @@ class FreeBrain:
             self._spanish = language == "es" or is_spanish(text)
             self._audio_msg, self._audio_b64 = None, ""
             self._on_text, self._emitted = on_text, False
+            self._on_heard = on_heard
             if audio is not None and not self._no_audio and len(audio) > 0:
                 try:
                     self._audio_b64 = wav_base64(audio)
@@ -539,6 +646,8 @@ class FreeBrain:
                 # The recording is only sent while answering it; later turns use the text.
                 self._audio_msg, self._audio_b64 = None, ""
                 self._on_text = None
+                self._on_heard = None
+                self._heard_filter = None
 
     def _loop(self) -> str:
         reply = ""
