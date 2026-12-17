@@ -198,62 +198,66 @@ def heads_up(name: str, args: dict[str, Any], spanish: bool) -> str:
 
 
 class HeardFilter:
-    """Takes "<heard>what you said</heard>" off the front of Gemini's answer.
+    """Takes "<heard>what you said</heard>" out of Gemini's answer, wherever it is.
 
     Gemini writes down what it heard in the recording (far more accurate than the fast
-    local transcript), so the chat can show your real words. The rest passes on as usual."""
+    local transcript), so the chat can show your real words. It writes it at the END,
+    so he starts talking just as fast as before; the tag is never spoken."""
 
     OPEN, CLOSE = "<heard>", "</heard>"
 
     def __init__(self, on_heard: Callable[[str], None] | None = None):
         self.on_heard = on_heard
-        self.buf = ""
-        self.mode = "start"  # start -> inside -> through
+        self.buf = ""  # held back: could be (the start of) the tag
         self.heard: str | None = None
-        self._trim = False  # drop the space right after the tag
 
     def feed(self, delta: str) -> str:
-        if self.mode == "through":
-            if self._trim:
-                delta = delta.lstrip()
-                self._trim = not delta
-            return delta
-        self.buf += delta
-        if self.mode == "start":
-            head = self.buf.lstrip()
-            if len(head) < len(self.OPEN) and self.OPEN.startswith(head):
-                return ""  # could still be the tag
-            if not head.startswith(self.OPEN):
-                self.mode = "through"
-                out, self.buf = self.buf, ""
-                return out
-            self.mode = "inside"
-            self.buf = head[len(self.OPEN):]
-        end = self.buf.find(self.CLOSE)
-        if end < 0:
-            return ""
-        self.heard = " ".join(self.buf[:end].split())
-        rest = self.buf[end + len(self.CLOSE):].lstrip()
-        self.buf, self.mode = "", "through"
-        self._trim = not rest
-        if self.heard and self.on_heard:
+        s, out = self.buf + delta, ""
+        self.buf = ""
+        while s:
+            i = s.find("<")
+            if i < 0:
+                out += s
+                break
+            out += s[:i]
+            rest = s[i:]
+            if rest.startswith(self.OPEN):
+                end = rest.find(self.CLOSE)
+                if end < 0:
+                    self.buf = rest
+                    break
+                self._found(rest[len(self.OPEN):end])
+                s = rest[end + len(self.CLOSE):]
+                continue
+            if self.OPEN.startswith(rest):
+                self.buf = rest
+                break
+            out += "<"
+            s = rest[1:]
+        if self.buf and not (out and out[-1].isspace()):
+            out += " "  # so the sentence before the tag is spoken right away
+        return out
+
+    def _found(self, said: str) -> None:
+        said = " ".join(said.split())
+        if not said or self.heard is not None:
+            return
+        self.heard = said
+        if self.on_heard:
             try:
-                self.on_heard(self.heard)
+                self.on_heard(said)
             except Exception:
                 log.debug("heard hook failed", exc_info=True)
-        return rest
 
     def close(self) -> str:
-        """End of the answer: anything still held back (an unclosed tag) is let through."""
-        out, self.buf = ("" if self.mode == "inside" else self.buf), ""
-        self.mode = "through"
-        return out
+        """End of the answer: an unclosed tag is dropped, anything else let through."""
+        out, self.buf = self.buf, ""
+        return "" if out.startswith(self.OPEN) else out
 
     def strip(self, text: str | None) -> str | None:
         if text is None:
             return None
-        out = self.feed(text) + self.close()
-        return out
+        return (self.feed(text) + self.close()).strip()
 
 
 def wav_base64(audio: Any, rate: int = 16000) -> str:
@@ -422,9 +426,9 @@ class FreeBrain:
                 {"type": "input_audio", "input_audio": {"data": self._audio_b64, "format": "wav"}},
                 {"type": "text", "text": (
                     f"{message.get('_tag', '')} The recording above is what was actually said: "
-                    "go by what you hear in it. Start your reply with exactly what the person said, "
+                    "go by what you hear in it. After your answer, add exactly what the person said, "
                     "in the words and language they used (not any song lyrics), between <heard> and "
-                    "</heard>; then answer as usual. "
+                    "</heard>. "
                     f"A tiny speech model guessed \"{heard}\", which "
                     "is often wrong. Music may be playing in the background: ignore any singing or "
                     "song lyrics and only follow the person talking to you. If you can't make out a "

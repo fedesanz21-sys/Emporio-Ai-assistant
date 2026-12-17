@@ -152,16 +152,14 @@ def _warm(model) -> None:
         log.debug("Whisper warm-up failed", exc_info=True)
 
 
-_UNFINISHED_WAIT_S = 2.5  # how long he waits for the rest of a sentence that stopped midway
+_UNFINISHED_WAIT_S = 2.0  # how long he waits for the rest of a sentence that stopped midway
 # After just his name ("Emporio..."), he waits this long for you to think and ask.
 _NAME_WAIT_S = 20.0
 _DANGLING = {
+    # Only words a sentence can't end on, so a normal question is never held back.
     "the", "a", "an", "to", "and", "or", "but", "of", "for", "with", "my", "your", "about",
-    "if", "so", "because", "um", "uh", "umm", "uhh", "hmm", "what", "what's", "whats",
-    "how", "is", "are", "can", "could", "would", "should", "play", "open", "tell", "in", "on",
-    "at", "from", "this", "that", "some", "de", "el", "la", "los", "las", "y", "o", "que",
-    "por", "para", "con", "mi", "tu", "un", "una", "del", "al", "en", "como", "cual", "pon",
-    "ponme", "abre", "dime", "es",
+    "if", "so", "because", "um", "uh", "umm", "uhh", "hmm", "de", "el", "la", "los", "las",
+    "y", "o", "que", "por", "para", "con", "mi", "tu", "un", "una", "del", "al",
 }
 # Thinking noises after his name: still just his name, so he keeps waiting.
 _THINKING = {
