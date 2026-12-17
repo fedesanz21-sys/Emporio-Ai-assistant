@@ -196,7 +196,11 @@ class Emporio:
             self.panel = payload if payload.get("panel") else None
         if payload.get("type") == "google_connected":
             self._refresh_now.set()
-            self._alert(f"Done, {settings.user_name}. Gmail and Classroom are connected.")
+            if payload.get("school"):
+                self._alert(f"Done, {settings.user_name}. I'll read Classroom from your school account now.")
+            else:
+                self._alert(f"Done, {settings.user_name}. Gmail and Classroom are connected. "
+                            "If your Classroom is on a school account, say: connect my school account.")
             return
         if payload.get("type") == "google_connect_failed":
             self._alert(f"The Google sign-in didn't finish. {payload.get('error', '')}".strip())

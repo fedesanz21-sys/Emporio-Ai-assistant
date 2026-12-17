@@ -70,13 +70,13 @@ def test_voice_signs_in_when_key_file_exists(emporio_dir, monkeypatch):
     monkeypatch.setattr("emporio.bus._emit", events.append)
     signed = []
     monkeypatch.setattr(g, "login", lambda school_account=False: signed.append(school_account))
-    out = brain_mod.run_tool("connect_google", {})
+    out = brain_mod.run_tool("connect_google", {"school": False})
     assert "sign-in" in out
     for _ in range(50):
         if events:
             break
         time.sleep(0.02)
-    assert signed == [False] and events == [{"type": "google_connected"}]
+    assert signed == [False] and events == [{"type": "google_connected", "school": False}]
     assert "navegador" in g.connect_reply_es(out)
     assert free_brain.action_went_fine(out)
 
@@ -236,3 +236,47 @@ def test_new_tools_are_known_to_the_ai():
     assert {"class_posts", "connect_google"} <= names
     assert free_brain.heads_up("class_posts", {}, False)
     assert "connect_google" in free_brain.ACTION_TOOLS
+
+
+@pytest.mark.parametrize("said", [
+    "Emporio, connect my school account",
+    "Emporio connect my school email",
+    "Emporio, link my school Classroom",
+    "Emporio, conecta mi cuenta del colegio",
+    "Emporio, connect Classroom with my school account",
+])
+def test_school_account_by_voice(said, emporio_dir, monkeypatch):
+    (emporio_dir / "credentials.json").write_text(json.dumps(CLIENT))
+    monkeypatch.setattr("emporio.bus._emit", lambda e: None)
+    signed = []
+    monkeypatch.setattr(g, "login", lambda school_account=False: signed.append(school_account))
+    found = quick.match(said)
+    assert found is not None and found.args == {"school": True}
+    out = found.run()
+    assert "school account" in out and "cole" in found.reply(True)
+    for _ in range(50):
+        if signed:
+            break
+        time.sleep(0.02)
+    assert signed == [True]
+
+
+def test_plain_connect_is_not_school():
+    assert quick.match("Emporio, connect my Gmail").args == {"school": False}
+
+
+def test_school_before_setup_opens_setup(emporio_dir, monkeypatch):
+    monkeypatch.setattr(g, "_open_setup_window", lambda: "I opened the Gmail and Classroom setup.")
+    out = brain_mod.run_tool("connect_google", {"school": True})
+    assert "school account at the end" in out
+
+
+def test_setup_asks_about_school_account(emporio_dir, monkeypatch, capsys):
+    (emporio_dir / "credentials.json").write_text(json.dumps(CLIENT))
+    signed = []
+    monkeypatch.setattr(g, "login", lambda school_account=False: signed.append(school_account))
+    monkeypatch.setattr("builtins.input", lambda *a: "y")
+    monkeypatch.setattr(g, "unread_count", lambda: 1)
+    monkeypatch.setattr(g, "homework", lambda d: {"courses": ["Math"], "due_soon": [], "overdue": []})
+    assert gs.run() == 0
+    assert signed == [False, True]

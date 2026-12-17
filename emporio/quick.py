@@ -314,16 +314,29 @@ _CONNECT_GOOGLE = (
 )
 
 
+# "Emporio, connect my school account": Classroom on a different Google account.
+_CONNECT_SCHOOL = (
+    r"(?:connect|link|hook up|sign in to|sign into|log in to|login to|log into|set up|setup|"
+    r"reconnect|add|conecta|conectar|vincula|vincular|configura|configurar|anade|pon)"
+    r"(?: me)?(?: (?:to|with|a|con|up))?(?: (?:my|mi|el|la))?"
+    r" (?:school|school account|school email|school google|school classroom|school gmail|"
+    r"classroom (?:with|on|from) my school (?:account|email)|"
+    r"cuenta del? (?:cole|colegio|instituto|insti|escuela)|"
+    r"correo del? (?:cole|colegio|instituto|insti|escuela))(?: account| cuenta)?"
+)
+
+
 def _google(cmd: str) -> Quick | None:
-    if not re.fullmatch(_CONNECT_GOOGLE, cmd):
+    school = bool(re.fullmatch(_CONNECT_SCHOOL, cmd))
+    if not school and not re.fullmatch(_CONNECT_GOOGLE, cmd):
         return None
     from . import google_services as google
 
     # The result says what to do (sign in, or follow the setup window), so it's the reply.
-    quick = Quick("connect_google", {}, "", "", run=lambda: "")
+    quick = Quick("connect_google", {"school": school}, "", "", run=lambda: "")
 
     def run() -> str:
-        quick.reply_en = google.start_connect()
+        quick.reply_en = google.start_connect(school=school)
         quick.reply_es = google.connect_reply_es(quick.reply_en)
         return quick.reply_en
 

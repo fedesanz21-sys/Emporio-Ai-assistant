@@ -123,11 +123,17 @@ def has_client_file() -> bool:
 _connecting = threading.Lock()
 
 
-def start_connect() -> str:
+def start_connect(school: bool = False) -> str:
     """Voice: "connect my Gmail". Sign in right away if the key file is there,
-    otherwise open the step-by-step setup window."""
+    otherwise open the step-by-step setup window.
+
+    school=True signs in the school account that Classroom is on, when it's a
+    different Google account than Gmail."""
     if not has_client_file():
-        return _open_setup_window()
+        opened = _open_setup_window()
+        if school and opened.startswith("I opened"):
+            opened += " Do that with your Gmail first; it asks about your school account at the end."
+        return opened
     if not _connecting.acquire(blocking=False):
         return "The Google sign-in page is already open in your browser."
 
@@ -135,8 +141,8 @@ def start_connect() -> str:
         from . import bus
 
         try:
-            login()
-            bus.emit({"type": "google_connected"})
+            login(school_account=school)
+            bus.emit({"type": "google_connected", "school": school})
         except BaseException as exc:  # SystemExit from login, or a closed browser tab
             log.warning("Google sign-in failed: %s", exc)
             bus.emit({"type": "google_connect_failed", "error": friendly_error(Exception(str(exc)))})
@@ -144,7 +150,8 @@ def start_connect() -> str:
             _connecting.release()
 
     threading.Thread(target=run, daemon=True, name="google-login").start()
-    return ("I opened Google's sign-in in your browser. Pick your Gmail account, click "
+    who = "your school account" if school else "your Gmail account"
+    return (f"I opened Google's sign-in in your browser. Pick {who}, click "
             "Advanced then Go to Emporio if it warns you, and tick every box.")
 
 
@@ -177,7 +184,8 @@ def connect_reply_es(reply_en: str) -> str:
         return ("Te abrí la configuración de Gmail y Classroom. Sigue los pasos de esa ventana; "
                 "son unos cinco minutos, solo una vez.")
     if "sign-in" in low and "opened" in low:
-        return ("Te abrí Google en el navegador. Elige tu cuenta, dale a Avanzado y luego a "
+        cuenta = "tu cuenta del cole" if "school" in low else "tu cuenta de Gmail"
+        return (f"Te abrí Google en el navegador. Elige {cuenta}, dale a Avanzado y luego a "
                 "Ir a Emporio si avisa, y marca todas las casillas.")
     return reply_en
 

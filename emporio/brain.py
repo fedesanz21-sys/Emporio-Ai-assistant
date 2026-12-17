@@ -225,10 +225,11 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "connect_google",
-        "description": "Connect (or reconnect) the user's Gmail and Google Classroom to Emporio: opens the Google sign-in, or the short setup the first time. Use when the user asks to connect, link or sign in to Gmail, Google or Classroom, or when an email or homework tool says it isn't connected or the sign-in expired and the user wants to fix it.",
+        "description": "Connect (or reconnect) the user's Gmail and Google Classroom to Emporio: opens the Google sign-in, or the short setup the first time. Use when the user asks to connect, link or sign in to Gmail, Google or Classroom, or when an email or homework tool says it isn't connected or the sign-in expired and the user wants to fix it. school=true signs in the separate school Google account that Classroom is on (when the user says their Classroom or school account is a different email than their Gmail); otherwise false.",
         "input_schema": {
             "type": "object",
-            "properties": {},
+            "properties": {"school": {"type": "boolean"}},
+            "required": ["school"],
             "additionalProperties": False,
         },
         "strict": True,
@@ -420,7 +421,7 @@ def run_tool(name: str, args: dict[str, Any]) -> str:
                 ensure_ascii=False,
             )
         if name == "connect_google":
-            return google.start_connect()
+            return google.start_connect(school=bool(args.get("school")))
         if name == "remember":
             return _remember(args["fact"], bool(args.get("forget")))
         return f"Unknown tool {name}."

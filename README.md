@@ -81,7 +81,7 @@ Say **"Emporio, connect my Gmail"** (or double-click **`connect_google.command`*
 
 Then ask: "Emporio, check my email", "any homework this week?", "what did my Math teacher post?". If the sign-in ever expires, just say "Emporio, connect my Gmail" again.
 
-**Is your Classroom on a school account** (different from your Gmail)? Also run **`connect_school_account.command`** and sign in with the school account.
+**Is your Classroom on a school account** (different from your Gmail)? At the end the setup asks; type **y** and sign in with the school account. Later you can also say **"Emporio, connect my school account"** (or run `connect_school_account.command`).
 Some schools block outside apps from reading Classroom. If Emporio says Google said no for Classroom, that's the school's setting, not a bug.
 
 **If Google makes you sign in again every week:** the app is still in "Testing" mode. In **Google Auth Platform → Audience**, click **Publish app**. You'll still see the "unverified" warning when you sign in, which is fine for your own use.
