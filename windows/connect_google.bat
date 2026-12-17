@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0.."
-echo A browser window will open. Sign in with the Google account you use for Gmail and Classroom.
+rem Connects Gmail and Google Classroom. The first time it walks you through Google's free setup.
 ".venv\Scripts\python.exe" -m emporio --google-login
 pause

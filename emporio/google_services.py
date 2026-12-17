@@ -6,6 +6,8 @@ import base64
 import html
 import logging
 import re
+import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -18,7 +20,9 @@ GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 CLASSROOM_SCOPES = [
     "https://www.googleapis.com/auth/classroom.courses.readonly",
     "https://www.googleapis.com/auth/classroom.coursework.me.readonly",
+    "https://www.googleapis.com/auth/classroom.announcements.readonly",
 ]
+ANNOUNCEMENTS_SCOPE = CLASSROOM_SCOPES[-1]
 SCOPES = GMAIL_SCOPES + CLASSROOM_SCOPES
 
 
@@ -34,6 +38,32 @@ class GoogleNotConnected(RuntimeError):
     pass
 
 
+def friendly_error(exc: Exception) -> str:
+    """Something Emporio can say out loud instead of a Python error."""
+    if isinstance(exc, GoogleNotConnected):
+        return str(exc)
+    text = str(exc)
+    low = text.lower()
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    if "insufficient" in low and "scope" in low:
+        return ("Google didn't give me permission for that yet. Say 'connect my Gmail' and "
+                "tick every box when you sign in.")
+    if "has not been used in project" in low or "is disabled" in low:
+        return ("The Gmail or Classroom service is switched off in your Google project. "
+                f"Run connect_google.{SCRIPT_EXT} again, or enable it in Google Cloud.")
+    if "invalid_grant" in low or "token has been expired or revoked" in low:
+        return f"The Google sign-in expired. Say 'connect my Gmail' or run connect_google.{SCRIPT_EXT}."
+    if "access_denied" in low or "admin_policy_enforced" in low or (
+        status == 403 and "classroom" in low
+    ):
+        return ("Google said no. If it's Classroom, your school may block outside apps from "
+                "reading it; that's the school's setting, not a bug.")
+    if "access blocked" in low or "not completed the google verification" in low:
+        return ("Google blocked the sign-in. In Google Cloud, Google Auth Platform, Audience: "
+                "click Publish app, or add your email under Test users.")
+    return text
+
+
 def _load_credentials(kind: str = "gmail"):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
@@ -41,16 +71,20 @@ def _load_credentials(kind: str = "gmail"):
     token_file, scopes = _token_file(kind)
     if not token_file.exists():
         raise GoogleNotConnected(
-            f"Google isn't connected yet. Run connect_google.{SCRIPT_EXT} once to sign in."
+            "Gmail and Classroom aren't connected yet. Say 'connect my Gmail' "
+            f"or run connect_google.{SCRIPT_EXT} once to set it up."
         )
-    creds = Credentials.from_authorized_user_file(str(token_file), scopes)
+    # Use the permissions this sign-in really has, so a token from an older version
+    # (with fewer permissions) keeps working instead of failing to refresh.
+    creds = Credentials.from_authorized_user_file(str(token_file))
     if not creds.valid:
         if creds.expired and creds.refresh_token:
             creds.refresh(Request())
             token_file.write_text(creds.to_json(), encoding="utf-8")
         else:
             raise GoogleNotConnected(
-                f"The Google sign-in expired. Run connect_google.{SCRIPT_EXT} again."
+                "The Google sign-in expired. Say 'connect my Gmail' "
+                f"or run connect_google.{SCRIPT_EXT} again."
             )
     return creds
 
@@ -80,6 +114,80 @@ def login(school_account: bool = False) -> None:
         print("School account connected. Emporio will read Classroom from it.")
     else:
         print("Google connected. Emporio can now read your Gmail and Classroom.")
+
+
+def has_client_file() -> bool:
+    return settings.google_credentials_file.exists()
+
+
+_connecting = threading.Lock()
+
+
+def start_connect(school: bool = False) -> str:
+    """Voice: "connect my Gmail". Sign in right away if the key file is there,
+    otherwise open the step-by-step setup window.
+
+    school=True signs in the school account that Classroom is on, when it's a
+    different Google account than Gmail."""
+    if not has_client_file():
+        opened = _open_setup_window()
+        if school and opened.startswith("I opened"):
+            opened += " Do that with your Gmail first; it asks about your school account at the end."
+        return opened
+    if not _connecting.acquire(blocking=False):
+        return "The Google sign-in page is already open in your browser."
+
+    def run() -> None:
+        from . import bus
+
+        try:
+            login(school_account=school)
+            bus.emit({"type": "google_connected", "school": school})
+        except BaseException as exc:  # SystemExit from login, or a closed browser tab
+            log.warning("Google sign-in failed: %s", exc)
+            bus.emit({"type": "google_connect_failed", "error": friendly_error(Exception(str(exc)))})
+        finally:
+            _connecting.release()
+
+    threading.Thread(target=run, daemon=True, name="google-login").start()
+    who = "your school account" if school else "your Gmail account"
+    return (f"I opened Google's sign-in in your browser. Pick {who}, click "
+            "Advanced then Go to Emporio if it warns you, and tick every box.")
+
+
+def _open_setup_window() -> str:
+    import subprocess
+
+    from .config import IS_MAC, ROOT
+
+    try:
+        if IS_MAC:
+            subprocess.Popen(["open", "-a", "Terminal", str(ROOT / "connect_google.command")])
+        elif sys.platform == "win32":
+            import os
+
+            os.startfile(str(ROOT / "windows" / "connect_google.bat"))  # type: ignore[attr-defined]
+        else:
+            return f"Run connect_google.{SCRIPT_EXT} in the Emporio folder to set up Gmail and Classroom."
+    except Exception as exc:
+        log.warning("Couldn't open the Google setup: %s", exc)
+        return f"I couldn't open it myself. Double-click connect_google.{SCRIPT_EXT} in the Emporio folder."
+    return ("I opened the Gmail and Classroom setup. Follow the steps in that window; it opens "
+            "each Google page for you and takes about five minutes, only once.")
+
+
+def connect_reply_es(reply_en: str) -> str:
+    low = reply_en.lower()
+    if "already open" in low:
+        return "Ya tienes abierto el inicio de sesión de Google en el navegador."
+    if "setup" in low and "opened" in low:
+        return ("Te abrí la configuración de Gmail y Classroom. Sigue los pasos de esa ventana; "
+                "son unos cinco minutos, solo una vez.")
+    if "sign-in" in low and "opened" in low:
+        cuenta = "tu cuenta del cole" if "school" in low else "tu cuenta de Gmail"
+        return (f"Te abrí Google en el navegador. Elige {cuenta}, dale a Avanzado y luego a "
+                "Ir a Emporio si avisa, y marca todas las casillas.")
+    return reply_en
 
 
 def is_connected() -> bool:
@@ -328,4 +436,56 @@ def homework(days_ahead: int = 7, include_overdue: bool = True) -> dict[str, Any
         "due_soon": [fmt(i) for i in pending],
         "overdue": [fmt(i) for i in overdue],
         "no_due_date_count": len(no_due),
+    }
+
+
+def _course_posts(course: dict[str, Any], since: datetime) -> list[dict[str, Any]]:
+    svc = _service("classroom", "v1")
+    resp = (
+        svc.courses()
+        .announcements()
+        .list(courseId=course["id"], announcementStates=["PUBLISHED"],
+              orderBy="updateTime desc", pageSize=5)
+        .execute()
+    )
+    out = []
+    for a in resp.get("announcements", []):
+        stamp = a.get("updateTime") or a.get("creationTime") or ""
+        try:
+            when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if when < since:
+            continue
+        out.append({
+            "course": course.get("name", ""),
+            "text": (a.get("text") or "")[:600],
+            "when": when,
+            "link": a.get("alternateLink", ""),
+        })
+    return out
+
+
+def class_posts(days_back: int = 3, course: str = "") -> dict[str, Any]:
+    """What teachers posted in the class stream lately (announcements)."""
+    svc = _service("classroom", "v1")
+    courses = _list_all(
+        lambda tok: svc.courses().list(
+            studentId="me", courseStates=["ACTIVE"], pageToken=tok, pageSize=100
+        ),
+        "courses",
+    )
+    if course:
+        wanted = course.lower()
+        picked = [c for c in courses if wanted in c.get("name", "").lower()]
+        courses = picked or courses
+    since = datetime.now(timezone.utc) - timedelta(days=max(1, int(days_back or 3)))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        groups = list(pool.map(lambda c: _course_posts(c, since), courses))
+    posts = sorted((p for g in groups for p in g), key=lambda p: p["when"], reverse=True)
+    return {
+        "days_back": int(days_back or 3),
+        "posts": [
+            {**p, "when": p["when"].astimezone().strftime("%A %d %B, %H:%M")} for p in posts[:12]
+        ],
     }

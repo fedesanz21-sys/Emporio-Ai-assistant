@@ -194,6 +194,17 @@ class Emporio:
             return
         if payload.get("type") == "panel":
             self.panel = payload if payload.get("panel") else None
+        if payload.get("type") == "google_connected":
+            self._refresh_now.set()
+            if payload.get("school"):
+                self._alert(f"Done, {settings.user_name}. I'll read Classroom from your school account now.")
+            else:
+                self._alert(f"Done, {settings.user_name}. Gmail and Classroom are connected. "
+                            "If your Classroom is on a school account, say: connect my school account.")
+            return
+        if payload.get("type") == "google_connect_failed":
+            self._alert(f"The Google sign-in didn't finish. {payload.get('error', '')}".strip())
+            return
         if payload.get("type") == "projects_changed":
             if self.panel and self.panel.get("panel") == "projects":
                 self.panel = {"type": "panel", "panel": "projects", "data": payload["data"]}
@@ -242,7 +253,7 @@ class Emporio:
 
     def _on_tool(self, name: str, args: dict[str, Any]) -> None:
         self.broadcast({"type": "tool", "name": name, "args": args})
-        if name in {"check_email", "read_email", "check_homework"}:
+        if name in {"check_email", "read_email", "check_homework", "class_posts"}:
             self._refresh_now.set()
 
     # -------------------------------------------------------------- worker

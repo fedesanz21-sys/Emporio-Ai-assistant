@@ -11,6 +11,8 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | "Emporio, what new messages do I have?" | He sums up your unread Gmail. |
 | "Emporio, read me the one from my teacher." | He reads that email. |
 | "Emporio, do I have any homework today?" | He checks Google Classroom and says what's due. |
+| "Emporio, what did my teacher post?" | He reads the latest posts in your Classroom class streams. |
+| "Emporio, connect my Gmail." | He sets up Gmail and Classroom, or signs you in again. |
 | "Emporio, open Discord." / "open YouTube" | He opens the app, or the website. |
 | "Emporio, next song." / "turn it down" / "pause" | He controls the music and the volume. |
 | "Emporio, what's playing?" | He tells you the song. |
@@ -70,22 +72,19 @@ At the end it asks for Emporio's **free brain key** (Google Gemini). Your browse
 Finder hides files whose names start with a dot, so you won't see `.env` in the folder. Double-click **`edit_settings.command`** whenever you want to change a setting (or press **Cmd+Shift+.** in Finder to show hidden files).
 
 ### 4. Connect Gmail and Classroom
-Google makes every personal app create its own "client". It's free.
+Say **"Emporio, connect my Gmail"** (or double-click **`connect_google.command`**). A window opens that walks you through it one page at a time, about five minutes, only once:
 
-1. Go to https://console.cloud.google.com and create a project called **Emporio**.
-2. Open **APIs & Services → Library**. Search for and **Enable**: **Gmail API** and **Google Classroom API**.
-3. Open **Google Auth Platform** (or **OAuth consent screen**) and click **Get started**:
-   - App name: `Emporio`, support email: your email.
-   - Audience: **External**.
-   - Under **Audience → Test users**, add your Gmail address (and your school address if Classroom is on a school account).
-4. Open **Clients → Create client**. Type: **Desktop app**. Name: `Emporio`. Click **Create**, then **Download JSON**.
-5. Rename the downloaded file to **`credentials.json`** and put it in the Emporio folder (next to `run.command`). If your Mac hides extensions, make sure it isn't called `credentials.json.json`.
-6. Double-click **`connect_google.command`** and sign in. Google will say it hasn't verified the app: click **Continue**. It's your own app, so this is expected.
+1. It opens each Google Cloud page in your browser and tells you exactly what to click: make a project called Emporio, turn on Gmail and Classroom, give the app a name, publish it, and make a **Desktop app** key. It's all free.
+2. When you click **Download JSON**, it finds the file in Downloads by itself and saves it as `credentials.json`. (If it can't, drag the file into the window.)
+3. Google's sign-in opens. Pick your Gmail account. Google says it hasn't verified the app: click **Advanced**, then **Go to Emporio**. It's your own app, so that's expected. Tick every box.
+4. It checks that it works ("Gmail works: 4 unread emails", "Classroom works: 6 classes") and Emporio says "Gmail and Classroom are connected."
 
-**Is your Classroom on a school account** (different from your Gmail)? Also run **`connect_school_account.command`** and sign in with the school account.
-Some schools block outside apps from reading Classroom. If Emporio says Classroom access was denied, that's the school's setting, not a bug.
+Then ask: "Emporio, check my email", "any homework this week?", "what did my Math teacher post?". If the sign-in ever expires, just say "Emporio, connect my Gmail" again.
 
-**If Google makes you sign in again every week:** that's the "Testing" mode. In **Google Auth Platform → Audience**, click **Publish app**. You'll still see the "unverified" warning when you sign in, which is fine for your own use.
+**Is your Classroom on a school account** (different from your Gmail)? At the end the setup asks; type **y** and sign in with the school account. Later you can also say **"Emporio, connect my school account"** (or run `connect_school_account.command`).
+Some schools block outside apps from reading Classroom. If Emporio says Google said no for Classroom, that's the school's setting, not a bug.
+
+**If Google makes you sign in again every week:** the app is still in "Testing" mode. In **Google Auth Platform → Audience**, click **Publish app**. You'll still see the "unverified" warning when you sign in, which is fine for your own use.
 
 ### 5. (Optional) A better voice
 On a Mac, Emporio talks with your Mac's own voice, which starts speaking instantly because nothing goes over the internet. It picks the best English and Spanish voices you have installed.
@@ -178,6 +177,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 - `emporio/mac_control.py`: Mac apps, Spotify, Music and volume (AppleScript)
 - `emporio/pc_control.py`: Windows apps and media keys, PC status, websites
 - `emporio/google_services.py`: Gmail and Classroom
+- `emporio/google_setup.py`: the step-by-step Gmail and Classroom setup
 - `emporio/weather.py`, `emporio/investments.py`, `emporio/projects.py`, `emporio/spotify.py`: the v2 features
 - `emporio/quick.py`: instant commands; `emporio/focus.py`: concentrate mode
 - `emporio/ui/crimson.js`: the animated Crimson background

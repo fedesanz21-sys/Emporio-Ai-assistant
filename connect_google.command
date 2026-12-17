@@ -1,5 +1,7 @@
 #!/bin/bash
+# Connects Gmail and Google Classroom. The first time it walks you through
+# Google's free setup page by page; after that it only signs you in.
 cd "$(dirname "$0")" || exit 1
-echo "A browser window will open. Sign in with the Google account you use for Gmail and Classroom."
 .venv/bin/python -m emporio --google-login
-read -r -p "Press Enter to close." _
+echo
+read -r -p "  Press Enter to close." _

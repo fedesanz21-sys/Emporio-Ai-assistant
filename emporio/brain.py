@@ -65,7 +65,8 @@ How you act:
 - "Mute yourself", "shut up", "be quiet", "stop talking" or "cállate" are about you, not the computer: just say a very short "Okay." and nothing else, with no tool. Use media_control mute only when they ask to mute the computer, the music or the sound. play_pause is a toggle: use it only for pause, resume or play.
 - For several requests in one sentence ("I'm back, put on Spotify and check my email"), do all of them.
 - Closing apps: polite close only. If an app might have unsaved work (documents, code editors), mention it.
-- Emails: summarize who it's from and what it's about, most important first. Don't read whole emails unless asked. Skip obvious promotions unless asked. You can only read email, not send or delete it.
+- Emails: summarize who it's from and what it's about, most important first. Don't read whole emails unless asked. Skip obvious promotions unless asked. You can only read email, not send or delete it. If Gmail or Classroom isn't connected, say so in one line and offer to connect it (the connect_google tool); if the user says yes or asks to connect, call it.
+- "What did my teacher post / say in class": use class_posts.
 - Homework: say what's due and when in plain words ("tomorrow at 8", "Friday"), overdue first, grouped by class when useful.
 - Weather: temperature rounded, what it'll be like, and whether to take a jacket or umbrella when relevant.
 - Investments: when asked how investments are doing, call show_investments, which puts charts on screen, then give a short spoken summary (biggest movers first, percentages rounded to one decimal). Never give financial advice or tell {user} to buy or sell. If {user} mentions owning or wanting to follow something, save it with add_investment.
@@ -209,6 +210,31 @@ TOOLS: list[dict[str, Any]] = [
         "strict": True,
     },
     {
+        "name": "class_posts",
+        "description": "Read what teachers posted lately in the Google Classroom class streams (announcements, not assignments). days_back: how many days to look back (3 if unsure). course: part of a class name to only look at that class, or empty for all.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "days_back": {"type": "integer"},
+                "course": {"type": "string"},
+            },
+            "required": ["days_back", "course"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "name": "connect_google",
+        "description": "Connect (or reconnect) the user's Gmail and Google Classroom to Emporio: opens the Google sign-in, or the short setup the first time. Use when the user asks to connect, link or sign in to Gmail, Google or Classroom, or when an email or homework tool says it isn't connected or the sign-in expired and the user wants to fix it. school=true signs in the separate school Google account that Classroom is on (when the user says their Classroom or school account is a different email than their Gmail); otherwise false.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"school": {"type": "boolean"}},
+            "required": ["school"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
         "name": "remember",
         "description": "Save a lasting fact about the user so you remember it in future conversations. Or forget one by passing forget=true with the fact's text.",
         "input_schema": {
@@ -320,6 +346,9 @@ def _remember(fact: str, forget: bool) -> str:
     return "Saved."
 
 
+_GOOGLE_TOOLS = {"check_email", "read_email", "check_homework", "class_posts", "connect_google"}
+
+
 def run_tool(name: str, args: dict[str, Any]) -> str:
     try:
         if name == "open_app":
@@ -386,6 +415,13 @@ def run_tool(name: str, args: dict[str, Any]) -> str:
             return json.dumps(
                 google.homework(args.get("days_ahead", 7)), ensure_ascii=False, default=str
             )
+        if name == "class_posts":
+            return json.dumps(
+                google.class_posts(args.get("days_back") or 3, args.get("course") or ""),
+                ensure_ascii=False,
+            )
+        if name == "connect_google":
+            return google.start_connect(school=bool(args.get("school")))
         if name == "remember":
             return _remember(args["fact"], bool(args.get("forget")))
         return f"Unknown tool {name}."
@@ -393,6 +429,8 @@ def run_tool(name: str, args: dict[str, Any]) -> str:
         return f"ERROR: {exc}"
     except Exception as exc:  # report to the model instead of crashing the turn
         log.exception("Tool %s failed", name)
+        if name in _GOOGLE_TOOLS:
+            return f"ERROR: {google.friendly_error(exc)}"
         return f"ERROR: {type(exc).__name__}: {exc}"
 
 
