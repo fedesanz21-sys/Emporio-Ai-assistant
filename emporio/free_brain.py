@@ -114,7 +114,7 @@ def fill_defaults(name: str, args: dict[str, Any]) -> dict[str, Any]:
 # need to wait for a second trip to the AI just to say "done".
 ACTION_TOOLS = {
     "open_app", "close_app", "open_website", "play_spotify", "media_control",
-    "set_theme", "close_panel", "concentrate_mode", "show_emporio",
+    "set_theme", "close_panel", "concentrate_mode", "show_emporio", "connect_google",
 }
 _TROUBLE = ("couldn't", "can't", "cannot", "isn't", "no app", "nothing", "error", "won't",
             "may ", "needs", "unknown", "not ", "failed", "denied", "only work")
@@ -147,6 +147,10 @@ def confirmation(name: str, args: dict[str, Any], output: str, spanish: bool) ->
         return _ES_MEDIA.get(str(args.get("action")), "Hecho.")
     if name == "concentrate_mode":
         return "Modo concentración. A trabajar."
+    if name == "connect_google":
+        from .google_services import connect_reply_es
+
+        return connect_reply_es(output)
     if name == "set_theme":
         return _ES_THEME.get(str(args.get("theme")), "Listo.")
     return "Hecho."
@@ -162,6 +166,7 @@ _LOOKING = {
     "check_email": ("Checking your email.", "Miro tu correo."),
     "read_email": ("Opening that email.", "Abro ese correo."),
     "check_homework": ("Checking Classroom.", "Miro Classroom."),
+    "class_posts": ("Checking your class posts.", "Miro los avisos de clase."),
     "get_weather": ("Checking the weather.", "Miro el tiempo."),
     "show_investments": ("Pulling up your investments.", "Te enseño tus inversiones."),
     "show_projects": ("Pulling up your projects.", "Te enseño tus proyectos."),

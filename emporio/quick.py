@@ -302,12 +302,41 @@ def _window(cmd: str) -> Quick | None:
     return Quick("show_emporio", {}, "I'm back.", "Aquí estoy.", run=window.bring_back)
 
 
+# ------------------------------------------------------------------ google
+
+# "Emporio, connect my Gmail" / "conecta mi Classroom"
+_CONNECT_GOOGLE = (
+    r"(?:connect|link|hook up|sign in to|sign into|log in to|login to|log into|set up|setup|"
+    r"reconnect|conecta|conectar|vincula|vincular|configura|configurar)"
+    r"(?: me)?(?: (?:to|with|a|con|up))?(?: (?:my|mi|el|la))?"
+    r" (?:gmail|google|email|mail|correo|classroom|google classroom|"
+    r"gmail and classroom|gmail y classroom|gmail and google classroom)(?: account| cuenta)?"
+)
+
+
+def _google(cmd: str) -> Quick | None:
+    if not re.fullmatch(_CONNECT_GOOGLE, cmd):
+        return None
+    from . import google_services as google
+
+    # The result says what to do (sign in, or follow the setup window), so it's the reply.
+    quick = Quick("connect_google", {}, "", "", run=lambda: "")
+
+    def run() -> str:
+        quick.reply_en = google.start_connect()
+        quick.reply_es = google.connect_reply_es(quick.reply_en)
+        return quick.reply_en
+
+    quick.run = run
+    return quick
+
+
 def match(text: str) -> Quick | None:
     """The instant command in what was said, or None to let the AI handle it."""
     cmd = _strip(text)
     if not cmd or len(cmd.split()) > 7:
         return None
-    for finder in (_window, _focus, _media, _music, _theme, _song, _apps):
+    for finder in (_window, _focus, _google, _media, _music, _theme, _song, _apps):
         try:
             found = finder(cmd)
         except Exception:

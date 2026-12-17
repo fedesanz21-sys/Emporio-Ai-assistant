@@ -112,10 +112,9 @@ def _check() -> int:
 def main() -> int:
     args = set(sys.argv[1:])
     if "--google-login" in args:
-        from . import google_services
+        from . import google_setup
 
-        google_services.login(school_account="--school" in args)
-        return 0
+        return google_setup.run(school_account="--school" in args)
     if "--download-model" in args:
         from faster_whisper import WhisperModel
 
