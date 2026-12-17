@@ -76,7 +76,7 @@ def test_tool_loop_and_signature_kept(keys, monkeypatch):
     assert sent[0]["url"] == fb.GEMINI_URL
     assert sent[0]["headers"]["Authorization"] == "Bearer g-key"
     assert sent[0]["body"]["model"] == settings.gemini_model
-    assert sent[0]["body"]["reasoning_effort"] == "low"
+    assert sent[0]["body"]["reasoning_effort"] == "minimal"  # least thinking: fastest
     second = sent[1]["body"]["messages"]
     assert second[0]["role"] == "system"
     assert second[2]["tool_calls"][0]["extra_content"] == sig  # Gemini's signature went back
@@ -151,11 +151,23 @@ def test_reasoning_field_refused_is_dropped(keys, monkeypatch):
             return FakeResp(400, {"error": {"message": "reasoning_effort is not supported"}})
         return answer("ok")
 
+    b, sent = make(monkeypatch, [check, check, check, check])
+    assert b.respond("hi") == "ok"
+    assert [x["body"].get("reasoning_effort") for x in sent] == ["minimal", "low", None]
+    b.respond("again")
+    assert "reasoning_effort" not in sent[3]["body"]  # remembered
+
+
+def test_minimal_refused_falls_back_to_low(keys, monkeypatch):
+    def check(body):
+        if body.get("reasoning_effort") == "minimal":
+            return FakeResp(400, {"error": {"message": "reasoning_effort minimal is not supported"}})
+        return answer("ok")
+
     b, sent = make(monkeypatch, [check, check, check])
     assert b.respond("hi") == "ok"
-    assert "reasoning_effort" not in sent[1]["body"]
     b.respond("again")
-    assert "reasoning_effort" not in sent[2]["body"]  # remembered
+    assert [x["body"].get("reasoning_effort") for x in sent] == ["minimal", "low", "low"]
 
 
 def test_think_tags_removed(keys, monkeypatch):
