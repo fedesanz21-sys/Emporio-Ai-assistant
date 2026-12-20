@@ -134,18 +134,20 @@ vec3 objectTangent = bt;
   Orb.refreshPalette = function () { flatRefresh.call(Orb); recolor(); };
   const GREY = new THREE.Color(0.55, 0.55, 0.56);
 
-  // ---- size ----
+  // ---- size: follows the canvas's own box (the Music theme moves and resizes it) ----
   let px = 1;
   function resize() {
-    const r = wrap.getBoundingClientRect();
-    const size = Math.max(1, Math.min(r.width, r.height));
+    const r = canvas.getBoundingClientRect();
+    const w = Math.max(1, r.width), h = Math.max(1, r.height);
     px = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(px);
-    renderer.setSize(size, size, false);
-    canvas.style.width = canvas.style.height = size + "px";
-    dustMat.uniforms.uPx.value = px * size / 900;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.zoom = Math.min(1, w / h); // a tall box keeps the orb the same width
+    camera.updateProjectionMatrix();
+    dustMat.uniforms.uPx.value = px * Math.min(w, h) / 900;
   }
-  new ResizeObserver(resize).observe(wrap);
+  new ResizeObserver(resize).observe(canvas);
   resize();
 
   // ---- animation ----

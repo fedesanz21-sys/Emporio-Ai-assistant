@@ -1,64 +1,124 @@
 /* Music theme: whatever is playing on Spotify becomes the theme.
  *
- * - The background is soft moving clouds made from the cover's colors.
- * - The orb, buttons and cards take the cover's brightest color, lifted so it
- *   always reads on the dark background.
- * - The lyrics button cycles: Cover → Lyrics → Cover + lyrics.
+ * - Three layouts, picked with the buttons on the left: the cover as a record
+ *   around the orb, the cover filling the whole background, or the cover as a
+ *   floating card with the orb glowing under it.
+ * - Lyrics (button in the player bar): off → lyrics only → cover + lyrics.
+ * - The player bar skips, pauses and jumps to any moment of the song.
+ * - Colors: soft clouds made from the cover, and the orb, buttons and cards take
+ *   its brightest color, lifted so it always reads on the dark background.
  */
 (function () {
   const root = document.documentElement;
   const center = document.querySelector(".center");
   const orbWrap = document.querySelector(".orb-wrap");
   const caption = document.getElementById("caption");
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html) n.innerHTML = html; return n; };
+  const ICON = {
+    vinyl: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2" opacity=".45"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>',
+    full: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15.5l5-4.5 4 3.5 3-2.5 6 5" /><circle cx="15.5" cy="8.5" r="1.5" fill="currentColor"/></svg>',
+    card: '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="12" rx="2.5"/><circle cx="12" cy="19" r="2.4" fill="currentColor" stroke="none"/></svg>',
+    prev: '<svg viewBox="0 0 24 24"><path d="M6 5v14" /><path d="M19 5.5v13a.6.6 0 0 1-.9.5L8.6 12.5a.6.6 0 0 1 0-1l9.5-6.5a.6.6 0 0 1 .9.5z" fill="currentColor"/></svg>',
+    next: '<svg viewBox="0 0 24 24"><path d="M18 5v14" /><path d="M5 5.5v13a.6.6 0 0 0 .9.5l9.5-6.5a.6.6 0 0 0 0-1L5.9 5a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>',
+    play: '<svg viewBox="0 0 24 24"><path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11-7.2a.8.8 0 0 0 0-1.4l-11-7.2a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></svg>',
+    pause: '<svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1.2" fill="currentColor" stroke="none"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" fill="currentColor" stroke="none"/></svg>',
+    lyrics: '<svg viewBox="0 0 24 24"><path d="M5 4.5h11a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-5l-4.5 3.5V16.5H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M7.5 9h7M7.5 12h4.5"/></svg>',
+  };
 
   // ----- elements -----
-  const bg = document.createElement("canvas");
-  bg.id = "musicBg";
-  bg.setAttribute("aria-hidden", "true");
-  const scrim = document.createElement("div");
-  scrim.className = "music-scrim";
+  const bg = el("canvas"); bg.id = "musicBg"; bg.setAttribute("aria-hidden", "true");
+  const artBg = el("div", "music-art-bg"); artBg.setAttribute("aria-hidden", "true");
+  const artA = el("img"), artB = el("img");
+  artA.alt = artB.alt = "";
+  artBg.append(artA, artB);
+  const scrim = el("div", "music-scrim");
   document.body.prepend(scrim);
+  document.body.prepend(artBg);
   document.body.prepend(bg);
 
-  const head = document.createElement("div");
-  head.className = "music-head";
-  head.innerHTML =
+  const head = el("div", "music-head",
     '<div class="m-now"><span class="m-bars"><i></i><i></i><i></i></span><span class="m-src">Now playing</span></div>' +
-    '<div class="m-title"></div><div class="m-artist"></div>' +
-    '<div class="m-progress"><span class="m-cur">0:00</span><span class="bar"><b></b></span><span class="m-dur">0:00</span></div>' +
-    '<button class="m-lyrics-btn" type="button" title="Lyrics">' +
-    '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 11h11M4 16h8"/><circle cx="18" cy="17" r="2.2"/><path d="M20.2 17V9.5"/></svg>' +
-    '<span class="m-lbl">Lyrics</span><span class="dots"><i></i><i></i><i></i></span></button>';
+    '<div class="m-title"></div><div class="m-artist"></div>');
   center.prepend(head);
 
-  const disc = document.createElement("div");
-  disc.className = "music-disc";
-  const discImg = document.createElement("img");
-  discImg.alt = "";
+  const layouts = el("div", "music-layouts");
+  layouts.setAttribute("role", "radiogroup");
+  layouts.setAttribute("aria-label", "Music layout");
+  layouts.appendChild(el("span", "ml-pill"));
+  const LAYOUTS = [["vinyl", "Vinyl"], ["full", "Full cover"], ["card", "Cover card"]];
+  for (const [id, name] of LAYOUTS) {
+    const b = el("button", "ml-btn", ICON[id] + `<span class="ml-tip">${name}</span>`);
+    b.type = "button"; b.dataset.layout = id;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-label", name);
+    layouts.appendChild(b);
+  }
+  center.appendChild(layouts);
+
+  const disc = el("div", "music-disc");
+  const discImg = el("img"); discImg.alt = "";
   disc.appendChild(discImg);
+  const card = el("div", "music-card");
+  const cardGlow = el("img", "glow"), cardImg = el("img", "art");
+  cardGlow.alt = cardImg.alt = "";
+  card.append(cardGlow, cardImg);
+  orbWrap.prepend(card);
   orbWrap.prepend(disc);
 
-  const lyricsBox = document.createElement("div");
-  lyricsBox.className = "lyrics";
+  const lyricsBox = el("div", "lyrics");
+  const lyricsTrack = el("div", "lyrics-track");
+  lyricsBox.appendChild(lyricsTrack);
   caption.after(lyricsBox);
 
-  // ----- views -----
-  const VIEWS = ["cover", "lyrics", "both"];
-  const VIEW_LABEL = { cover: "Lyrics off", lyrics: "Lyrics", both: "Cover + lyrics" };
+  const player = el("div", "music-player",
+    `<button class="mp-btn" data-act="previous" type="button" aria-label="Previous song" title="Previous">${ICON.prev}</button>` +
+    `<button class="mp-btn mp-play" data-act="play_pause" type="button" aria-label="Play or pause" title="Play / pause">${ICON.pause}</button>` +
+    `<button class="mp-btn" data-act="next" type="button" aria-label="Next song" title="Next">${ICON.next}</button>` +
+    '<span class="mp-time mp-cur">0:00</span>' +
+    '<div class="mp-seek" role="slider" tabindex="0" aria-label="Song position"><div class="mp-rail"><b class="mp-fill"></b></div><i class="mp-thumb"></i><span class="mp-hover"></span></div>' +
+    '<span class="mp-time mp-dur">0:00</span>' +
+    `<button class="mp-lyrics" type="button" title="Lyrics">${ICON.lyrics}<span class="mp-lbl">Lyrics</span></button>`);
+  center.appendChild(player);
+  const $p = (s) => player.querySelector(s);
+
+  let sender = null;
+  const send = (obj) => { if (sender) sender(obj); };
+
+  // ----- layout and lyrics view -----
+  let layout = "full";
   let view = "cover";
-  try { view = localStorage.getItem("emporio-music-view") || "cover"; } catch (_) {}
+  try {
+    layout = localStorage.getItem("emporio-music-layout") || "full";
+    view = localStorage.getItem("emporio-music-view") || "cover";
+  } catch (_) {}
+
+  function setLayout(l) {
+    if (!LAYOUTS.some(([id]) => id === l)) return;
+    layout = l;
+    root.dataset.mlayout = l;
+    layouts.querySelectorAll(".ml-btn").forEach((b, i) => {
+      const on = b.dataset.layout === l;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", String(on));
+      if (on) layouts.style.setProperty("--ml-i", i);
+    });
+    try { localStorage.setItem("emporio-music-layout", l); } catch (_) {}
+    requestAnimationFrame(() => centerLyrics(true));
+  }
+  layouts.addEventListener("click", (e) => { const b = e.target.closest(".ml-btn"); if (b) setLayout(b.dataset.layout); });
+
+  const VIEWS = ["cover", "lyrics", "both"];
+  const VIEW_LABEL = { cover: "Lyrics", lyrics: "Lyrics only", both: "Cover + lyrics" };
   function setView(v) {
     if (!VIEWS.includes(v)) return;
     view = v;
     root.dataset.mview = v;
-    head.querySelector(".m-lbl").textContent = VIEW_LABEL[v];
-    head.querySelectorAll(".dots i").forEach((d, i) => d.classList.toggle("on", i === VIEWS.indexOf(v)));
+    $p(".mp-lbl").textContent = VIEW_LABEL[v];
+    $p(".mp-lyrics").classList.toggle("on", v !== "cover");
     try { localStorage.setItem("emporio-music-view", v); } catch (_) {}
-    renderLyrics(true);
+    buildLyrics();
   }
-  head.querySelector(".m-lyrics-btn").addEventListener("click", () =>
-    setView(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length])
-  );
+  $p(".mp-lyrics").addEventListener("click", () => setView(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]));
 
   // ----- colors -----
   function rgbToHsl(r, g, b) {
@@ -107,21 +167,21 @@
       rgb: [b.r / b.n, b.g / b.n, b.b / b.n].map(Math.round), n: b.n, s: b.s / b.n,
     }));
     list.sort((a, b) => b.n - a.n);
-    const main = list.slice(0, 6);
     const vivid = [...list].filter((c) => c.n > 12).sort((a, b) => b.s * Math.sqrt(b.n) - a.s * Math.sqrt(a.n))[0] || list[0];
-    return { main: main.map((c) => c.rgb), vivid: vivid.rgb, vividS: vivid.s };
+    return { main: list.slice(0, 6).map((c) => c.rgb), vivid: vivid.rgb, vividS: vivid.s };
   }
 
   function paletteFrom(cols) {
     const v = cols.vivid;
     const grey = cols.vividS < 0.15;
+    const main = cols.main.length ? cols.main : [v];
     return {
       accent: withL(v, grey ? 0.8 : 0.7, 0.85),
       soft: withL(v, 0.86, 0.7),
       glow: withL(v, 0.3, 0.8),
       core: withL(v, 0.97, 0.6),
-      base: withL(cols.main[0], 0.07, 0.6),
-      blobs: cols.main.slice(0, 5).map((c, i) => withL(c, [0.38, 0.32, 0.27, 0.34, 0.24][i], 0.85)),
+      base: withL(main[0], 0.07, 0.6),
+      blobs: [0, 1, 2, 3, 4].map((i) => withL(main[i % main.length], [0.38, 0.32, 0.27, 0.34, 0.24][i], 0.85)),
     };
   }
 
@@ -178,13 +238,58 @@
     });
   }
 
+  // ----- covers: soft crossfades when the song changes -----
+  let artFront = artA;
+  function showArt(src) {
+    const back = artFront === artA ? artB : artA;
+    if (!src) {
+      for (const i of [artA, artB, discImg, cardImg, cardGlow]) i.removeAttribute("src");
+      artBg.classList.remove("has-art");
+      return;
+    }
+    back.src = src;
+    back.classList.add("front");
+    artFront.classList.remove("front");
+    artFront = back;
+    artBg.classList.add("has-art");
+    for (const i of [discImg, cardImg, cardGlow]) swapImg(i, src);
+  }
+  function swapImg(img, src) {
+    if (!img.getAttribute("src") || reduced || !img.animate) { img.src = src; return; }
+    const out = img.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.94)" }],
+      { duration: 260, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+    out.onfinish = () => {
+      img.src = src;
+      img.animate([{ opacity: 0, transform: "scale(1.04)" }, { opacity: 1, transform: "scale(1)" }],
+        { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" });
+      out.cancel();
+    };
+  }
+
   // ----- now playing -----
   let track = null, lyrics = null, posAt = 0, posMs = 0, lastLine = -2;
+  let seeking = null; // ms while dragging the bar
   const fmt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   function position() {
     if (!track) return 0;
     const p = posMs + (track.playing ? performance.now() - posAt : 0);
     return Math.min(p, track.duration_ms || p);
+  }
+  function setPlaying(on) {
+    root.dataset.mplaying = on ? "1" : "0";
+    $p(".mp-play").innerHTML = on ? ICON.pause : ICON.play;
+    head.querySelector(".m-src").textContent = track ? (on ? "Now playing" : "Paused") : "Spotify";
+  }
+
+  function setText(node, text) {
+    if (node.textContent === text) return;
+    if (reduced || !node.animate || !node.textContent) { node.textContent = text; return; }
+    const a = node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 200, fill: "forwards" });
+    a.onfinish = () => {
+      node.textContent = text;
+      node.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" });
+      a.cancel();
+    };
   }
 
   function setTrack(t) {
@@ -192,28 +297,113 @@
     track = t;
     posMs = t ? t.position_ms || 0 : 0;
     posAt = performance.now();
-    root.dataset.mplaying = t && t.playing ? "1" : "0";
-    head.querySelector(".m-title").textContent = t ? t.title : "Nothing playing";
-    head.querySelector(".m-artist").textContent = t ? t.artist : "Play something on Spotify";
-    head.querySelector(".m-src").textContent = t ? (t.playing ? "Now playing" : "Paused") : "Spotify";
-    head.querySelector(".m-progress").style.visibility = t ? "" : "hidden";
+    setText(head.querySelector(".m-title"), t ? t.title : "Nothing playing");
+    setText(head.querySelector(".m-artist"), t ? t.artist : "Play something on Spotify");
+    setPlaying(!!(t && t.playing));
+    player.classList.toggle("idle", !t);
     if (!changed) return;
-    lyrics = null; lastLine = -2; renderLyrics(true);
+    lyrics = null; buildLyrics();
     if (t && t.art) {
       const img = new Image();
       img.onload = () => {
-        discImg.src = img.src;
+        showArt(img.src);
         try { fadeTo(paletteFrom(coverColors(img))); } catch (_) { fadeTo(DEFAULT); }
       };
-      img.onerror = () => { discImg.removeAttribute("src"); fadeTo(DEFAULT); };
+      img.onerror = () => { showArt(""); fadeTo(DEFAULT); };
       img.src = t.art;
     } else {
-      discImg.removeAttribute("src");
+      showArt("");
       fadeTo(DEFAULT);
     }
   }
 
-  function setLyrics(l) { lyrics = l; lastLine = -2; renderLyrics(true); }
+  // ----- player bar -----
+  player.addEventListener("click", (e) => {
+    const b = e.target.closest(".mp-btn");
+    if (!b || !track) return;
+    const act = b.dataset.act;
+    b.animate && b.animate([{ transform: "scale(.86)" }, { transform: "scale(1)" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (act === "play_pause") {
+      posMs = position(); posAt = performance.now();
+      track.playing = !track.playing;
+      setPlaying(track.playing);
+    } else if (act === "previous" && position() > 3000) {
+      // Like every music app: the first press goes back to the start of the song.
+      posMs = 0; posAt = performance.now();
+      send({ type: "music_control", action: "seek", position_ms: 0 });
+      return;
+    }
+    send({ type: "music_control", action: act });
+  });
+
+  const seekEl = $p(".mp-seek");
+  function seekAt(clientX) {
+    const r = seekEl.getBoundingClientRect();
+    const k = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    return k * (track ? track.duration_ms || 0 : 0);
+  }
+  seekEl.addEventListener("pointerdown", (e) => {
+    if (!track || !track.duration_ms) return;
+    seekEl.setPointerCapture(e.pointerId);
+    seeking = seekAt(e.clientX);
+    seekEl.classList.add("drag");
+  });
+  seekEl.addEventListener("pointermove", (e) => {
+    if (!track || !track.duration_ms) return;
+    const r = seekEl.getBoundingClientRect();
+    const hover = $p(".mp-hover");
+    hover.textContent = fmt(seekAt(e.clientX));
+    hover.style.left = `${Math.min(r.width, Math.max(0, e.clientX - r.left))}px`;
+    if (seeking != null) seeking = seekAt(e.clientX);
+  });
+  function endSeek() {
+    if (seeking == null) return;
+    posMs = seeking; posAt = performance.now();
+    send({ type: "music_control", action: "seek", position_ms: Math.round(seeking) });
+    seeking = null;
+    seekEl.classList.remove("drag");
+    lastLine = -2;
+  }
+  seekEl.addEventListener("pointerup", endSeek);
+  seekEl.addEventListener("pointercancel", () => { seeking = null; seekEl.classList.remove("drag"); });
+  seekEl.addEventListener("keydown", (e) => {
+    if (!track || !track.duration_ms) return;
+    const step = e.key === "ArrowRight" ? 5000 : e.key === "ArrowLeft" ? -5000 : 0;
+    if (!step) return;
+    e.preventDefault(); e.stopPropagation();
+    posMs = Math.min(track.duration_ms, Math.max(0, position() + step)); posAt = performance.now();
+    send({ type: "music_control", action: "seek", position_ms: Math.round(posMs) });
+  });
+
+  // ----- lyrics: a scrolling column, the line being sung in the middle -----
+  function setLyrics(l) { lyrics = l; buildLyrics(); }
+
+  function buildLyrics() {
+    lastLine = -2;
+    lyricsTrack.replaceChildren();
+    lyricsBox.classList.remove("note");
+    const add = (text, cls) => { const d = el("div", "ln" + (cls ? " " + cls : "")); d.textContent = text; lyricsTrack.appendChild(d); return d; };
+    if (!track) return;
+    let note = "";
+    if (!lyrics) note = "Finding the lyrics…";
+    else if (lyrics.instrumental) note = "♪  Instrumental  ♪";
+    else if (!lyrics.lines || !lyrics.lines.length) note = "No lyrics for this song";
+    if (note) { lyricsBox.classList.add("note"); add(note, "now"); centerLyrics(true); return; }
+    lyrics.lines.forEach((l, i) => {
+      const d = add(l.text || "♪", "");
+      if (lyrics.synced) {
+        d.title = fmt(l.t);
+        d.addEventListener("click", () => {
+          posMs = l.t; posAt = performance.now();
+          send({ type: "music_control", action: "seek", position_ms: l.t });
+          lastLine = -2;
+        });
+        d.classList.add("tap");
+      }
+      d.dataset.i = i;
+    });
+    centerLyrics(true);
+  }
 
   // Which line is being sung: synced lyrics by time, plain ones spread over the song.
   function currentLine() {
@@ -228,25 +418,26 @@
     return Math.min(lyrics.lines.length - 1, Math.floor((p / track.duration_ms) * lyrics.lines.length));
   }
 
-  function renderLyrics(force) {
-    if (view === "cover") { lyricsBox.replaceChildren(); return; }
+  function centerLyrics(force) {
+    if (view === "cover" || lyricsBox.classList.contains("note")) {
+      lyricsTrack.style.transform = "";
+      return;
+    }
     const i = currentLine();
     if (!force && i === lastLine) return;
     lastLine = i;
-    lyricsBox.replaceChildren();
-    const line = (text, cls) => { const d = document.createElement("div"); d.className = "ln " + cls; d.textContent = text; lyricsBox.appendChild(d); };
-    if (!track) return;
-    if (!lyrics) return line("Finding the lyrics…", "");
-    if (lyrics.instrumental) return line("♪ Instrumental ♪", "now");
-    if (!lyrics.lines || !lyrics.lines.length) return line("No lyrics for this song", "");
-    const before = view === "lyrics" ? 2 : 1, after = view === "lyrics" ? 3 : 1;
-    for (let k = i - before; k <= i + after; k++) {
-      const l = lyrics.lines[k];
-      if (k < 0) { if (k === i) line("♪", "now"); continue; }
-      if (!l) continue;
-      line(l.text || "♪", k === i ? "now" : k < i ? "past" : "");
+    const lines = lyricsTrack.children;
+    for (let k = 0; k < lines.length; k++) {
+      lines[k].classList.toggle("now", k === i);
+      lines[k].classList.toggle("past", k < i);
+      lines[k].classList.toggle("far", Math.abs(k - Math.max(i, 0)) > 2);
     }
+    const target = lines[Math.max(i, 0)];
+    if (!target) return;
+    const y = target.offsetTop + target.offsetHeight / 2 - lyricsBox.clientHeight / 2;
+    lyricsTrack.style.transform = `translateY(${-y}px)`;
   }
+  addEventListener("resize", () => centerLyrics(true));
 
   // ----- loop -----
   let active = false, raf = 0, lastDraw = 0;
@@ -267,20 +458,26 @@
     }
     drawBg(now / 1000);
     if (track) {
-      const p = position();
-      head.querySelector(".m-cur").textContent = fmt(p);
-      head.querySelector(".m-dur").textContent = fmt(track.duration_ms || 0);
-      head.querySelector(".bar b").style.width = `${(p / (track.duration_ms || 1)) * 100}%`;
+      const p = seeking != null ? seeking : position();
+      const pct = track.duration_ms ? (p / track.duration_ms) * 100 : 0;
+      $p(".mp-cur").textContent = fmt(p);
+      $p(".mp-dur").textContent = fmt(track.duration_ms || 0);
+      $p(".mp-fill").style.width = `${pct}%`;
+      $p(".mp-thumb").style.left = `${pct}%`;
+      seekEl.setAttribute("aria-valuenow", String(Math.round(p / 1000)));
     }
-    renderLyrics(false);
+    centerLyrics(false);
   }
+
+  setLayout(layout);
+  setView(view);
 
   window.Music = {
     setActive(on) {
       if (on === active) return;
       active = on;
       cancelAnimationFrame(raf);
-      if (on) { applyVars(shown); setView(view); raf = requestAnimationFrame(frame); }
+      if (on) { applyVars(shown); setLayout(layout); setView(view); raf = requestAnimationFrame(frame); }
       else { clearVars(); if (window.Orb) window.Orb.refreshPalette(); }
     },
     update(msg) {
@@ -288,9 +485,11 @@
       if ("lyrics" in msg) setLyrics(msg.lyrics);
     },
     setView,
+    setLayout,
+    setSender(fn) { sender = fn; },
     // For checks and pictures.
     _palette: () => shown,
     // Jump straight to the new colors.
-    _settle() { from = to; shown = to; applyVars(shown); drawBg(performance.now() / 1000); },
+    _settle() { from = to; shown = to; applyVars(shown); drawBg(performance.now() / 1000); centerLyrics(true); },
   };
 })();

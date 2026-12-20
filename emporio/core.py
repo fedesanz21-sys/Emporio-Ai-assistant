@@ -86,6 +86,7 @@ class Emporio:
         # The Music theme's song: only looked up while that theme is on.
         self.music: dict[str, Any] = {"track": None, "lyrics": None}
         self._music_on = threading.Event()
+        self._music_lock = threading.Lock()
         if self.theme == "music":
             self._music_on.set()
         bus.connect(self._from_tools)
@@ -207,7 +208,8 @@ class Emporio:
         while True:
             self._music_on.wait()
             try:
-                self._music_tick(music)
+                with self._music_lock:
+                    self._music_tick(music)
             except Exception:
                 log.exception("Now playing check failed")
             time.sleep(_MUSIC_POLL_S)
@@ -234,6 +236,25 @@ class Emporio:
             self.broadcast({"type": "music", "track": track})
         if track:
             self.music["track"] = track
+
+    def _music_control(self, msg: dict[str, Any]) -> None:
+        from . import music
+
+        action = str(msg.get("action", ""))
+        try:
+            position = int(msg.get("position_ms") or 0)
+        except (TypeError, ValueError):
+            position = 0
+        playing = bool((self.music.get("track") or {}).get("playing", True))
+        if not music.control(action, position, playing):
+            self.broadcast({"type": "notice", "text": "Couldn't control Spotify. Is the Spotify app open?"})
+            return
+        time.sleep(0.35)  # let Spotify catch up, then show the new song or moment right away
+        try:
+            with self._music_lock:
+                self._music_tick(music)
+        except Exception:
+            log.exception("Now playing check after a control failed")
 
     @staticmethod
     def _expected_ms(old: dict[str, Any]) -> float:
@@ -695,6 +716,8 @@ class Emporio:
                     webbrowser.open(classroom_browser.PAGES["assigned"])
 
             threading.Thread(target=go, daemon=True).start()
+        elif kind == "music_control":
+            threading.Thread(target=self._music_control, args=(msg,), name="music-control", daemon=True).start()
         elif kind == "open_link":
             url = str(msg.get("url", ""))
             if url.startswith("https://mail.google.com/"):
