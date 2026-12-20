@@ -72,7 +72,7 @@ How you act:
 - Investments: when asked how investments are doing, call show_investments, which puts charts on screen, then give a short spoken summary (biggest movers first, percentages rounded to one decimal). Never give financial advice or tell {user} to buy or sell. If {user} mentions owning or wanting to follow something, save it with add_investment.
 - Projects: {user}'s projects live on a board you manage. When they ask what to work on, call show_projects and recommend one concrete next step, considering deadlines and priority. Keep the board updated when they tell you about progress.
 - PC status: summarize like a mechanic would: is anything wrong, and what's using the most memory.
-- Themes: the app has four looks: gold, midnight (black and blue), space (live sky over {settings.city}) and crimson (red and black, animated). Use set_theme when asked.
+- Themes: the app has five looks: gold, midnight (black and blue), space (live sky over {settings.city}), crimson (red and black, animated) and music (takes the colors, cover and lyrics of the song playing on Spotify). Use set_theme when asked.
 - Concentrate mode: when {user} says concentrate mode, lock-in mode, lock in time, focus mode or modo concentración, call concentrate_mode (it switches to the {settings.focus_theme} theme and plays the "{settings.focus_playlist}" playlist).
 - If a tool fails or something isn't connected, say so plainly in one sentence and what would fix it.
 - Save lasting facts about {user} (preferences, schedule, people they mention often) with the remember tool when they tell you something worth keeping.
@@ -313,7 +313,7 @@ TOOLS: list[dict[str, Any]] = [
     _tool(
         "set_theme",
         "Change how the app looks.",
-        {"theme": {"type": "string", "enum": ["gold", "midnight", "space", "crimson"]}},
+        {"theme": {"type": "string", "enum": ["gold", "midnight", "space", "crimson", "music"]}},
     ),
     _tool(
         "concentrate_mode",

@@ -127,12 +127,16 @@ _THEME_WORDS = {
     "midnight": "midnight", "medianoche": "midnight", "dark": "midnight", "black": "midnight",
     "space": "space", "espacio": "space", "espacial": "space", "stars": "space", "estrellas": "space",
     "crimson": "crimson", "red": "crimson", "rojo": "crimson", "roja": "crimson", "carmesi": "crimson",
+    "music": "music", "musica": "music", "spotify": "music", "song": "music", "cancion": "music",
 }
+# These words also mean "play music", so they only pick the theme with mode/theme/modo/tema said.
+_THEME_NEEDS_MODE = {"music", "musica", "spotify", "song", "cancion"}
 _THEME_NAMES = {
     "gold": ("Gold mode.", "Modo dorado."),
     "midnight": ("Midnight mode.", "Modo medianoche."),
     "space": ("Space mode.", "Modo espacio."),
     "crimson": ("Crimson mode.", "Modo carmesí."),
+    "music": ("Music mode.", "Modo música."),
 }
 
 
@@ -147,6 +151,8 @@ def _theme(cmd: str) -> Quick | None:
     # A bare word ("space") only counts with mode/theme/modo/tema around it.
     if cmd == m.group(1):
         return None
+    if m.group(1) in _THEME_NEEDS_MODE and not re.search(r"\b(?:mode|theme|look|modo|tema)\b", cmd):
+        return None
     theme = _THEME_WORDS[m.group(1)]
     en, es = _THEME_NAMES[theme]
 
@@ -157,6 +163,41 @@ def _theme(cmd: str) -> Quick | None:
         return f"Theme set to {theme}."
 
     return Quick("set_theme", {"theme": theme}, en, es, run=run)
+
+
+# ------------------------------------------------------------------ lyrics
+
+_LYRICS_VIEWS = [
+    ("both", r"(?:show |put |pon |muestra )?(?:the |la )?(?:cover|portada) (?:and|with|y|con) (?:the |la |las )?(?:lyrics|letras?)"
+             r"|(?:show |put |pon |muestra )?(?:the |la |las )?(?:lyrics|letras?) (?:and|with|y|con) (?:the |la )?(?:cover|portada)"),
+    ("cover", r"(?:hide|turn off|remove|no|quita|oculta|sin)(?: the| la| las)? (?:lyrics|letras?)|(?:lyrics|letras?) off"),
+    ("lyrics", r"(?:show|put on|turn on|open|pon|ponme|muestra|ensena)(?: me)?(?: the| la| las)? (?:lyrics|letras?)"
+               r"|(?:lyrics|letras?)(?: on)?|(?:lyrics|letras?) (?:mode|only)|(?:modo|solo) (?:la )?letras?"),
+]
+_LYRICS_REPLIES = {
+    "lyrics": ("Lyrics up.", "Ahí va la letra."),
+    "both": ("Cover and lyrics.", "Portada y letra."),
+    "cover": ("Lyrics off.", "Sin letra."),
+}
+
+
+def _lyrics(cmd: str) -> Quick | None:
+    """'show the lyrics', 'hide lyrics', 'cover and lyrics', 'pon la letra': the Music theme's views."""
+    for view, pattern in _LYRICS_VIEWS:
+        if re.fullmatch(pattern, cmd):
+            break
+    else:
+        return None
+    en, es = _LYRICS_REPLIES[view]
+
+    def run() -> str:
+        from . import bus
+
+        bus.emit({"type": "theme", "theme": "music"})
+        bus.emit({"type": "music_view", "view": view})
+        return f"Music theme, {view} view."
+
+    return Quick("lyrics", {"view": view}, en, es, run=run)
 
 
 # ------------------------------------------------------------------- apps
@@ -349,7 +390,7 @@ def match(text: str) -> Quick | None:
     cmd = _strip(text)
     if not cmd or len(cmd.split()) > 7:
         return None
-    for finder in (_window, _focus, _google, _media, _music, _theme, _song, _apps):
+    for finder in (_window, _focus, _google, _media, _music, _theme, _lyrics, _song, _apps):
         try:
             found = finder(cmd)
         except Exception:

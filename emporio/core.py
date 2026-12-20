@@ -22,7 +22,8 @@ log = logging.getLogger("emporio.core")
 
 _WIDGET_REFRESH_S = 5 * 60
 _WEATHER_REFRESH_S = 20 * 60
-THEMES = ("gold", "midnight", "space", "crimson")
+THEMES = ("gold", "midnight", "space", "crimson", "music")
+_MUSIC_POLL_S = 2.0
 
 # Startup lines by time of day. {u} is the user's name.
 _GREETINGS = {
@@ -82,6 +83,11 @@ class Emporio:
         self.theme = self._load_theme()
         self.weather: dict[str, Any] = {}
         self.panel: dict[str, Any] | None = None
+        # The Music theme's song: only looked up while that theme is on.
+        self.music: dict[str, Any] = {"track": None, "lyrics": None}
+        self._music_on = threading.Event()
+        if self.theme == "music":
+            self._music_on.set()
         bus.connect(self._from_tools)
 
         from .duck import Ducker
@@ -116,6 +122,7 @@ class Emporio:
         threading.Thread(target=self._worker, name="worker", daemon=True).start()
         threading.Thread(target=self._widget_loop, name="widgets", daemon=True).start()
         threading.Thread(target=self._weather_loop, name="weather", daemon=True).start()
+        threading.Thread(target=self._music_loop, name="music", daemon=True).start()
         threading.Thread(target=self._start_ears, name="ears-boot", daemon=True).start()
 
     def _start_ears(self) -> None:
@@ -186,7 +193,59 @@ class Emporio:
             return
         self.theme = theme
         settings.ui_state_file.write_text(json.dumps({"theme": theme}), encoding="utf-8")
+        if theme == "music":
+            self._music_on.set()
+        else:
+            self._music_on.clear()
         self.broadcast({"type": "theme", "theme": theme})
+
+    # --------------------------------------------------------------- music
+
+    def _music_loop(self) -> None:
+        from . import music
+
+        while True:
+            self._music_on.wait()
+            try:
+                self._music_tick(music)
+            except Exception:
+                log.exception("Now playing check failed")
+            time.sleep(_MUSIC_POLL_S)
+
+    def _music_tick(self, music: Any) -> None:
+        track = music.now_playing()
+        if track:
+            track["art"] = f"/music/art?v={abs(hash(track['art_url'])) % 10**9}" if track.get("art_url") else ""
+            track["_at"] = time.monotonic()
+        old = self.music.get("track")
+        changed = (old or {}).get("id") != (track or {}).get("id")
+        if changed:
+            self.music = {"track": track, "lyrics": None}
+            self.broadcast({"type": "music", "track": track, "lyrics": None})
+            if track:
+                found = music.lyrics(track)
+                if (self.music.get("track") or {}).get("id") == track["id"]:
+                    self.music["lyrics"] = found
+                    self.broadcast({"type": "music", "lyrics": found})
+            return
+        if track and old and (track["playing"] != old["playing"]
+                              or abs(track["position_ms"] - self._expected_ms(old)) > 1500):
+            # Paused, played or skipped ahead: tell the page so the lyrics stay in time.
+            self.broadcast({"type": "music", "track": track})
+        if track:
+            self.music["track"] = track
+
+    @staticmethod
+    def _expected_ms(old: dict[str, Any]) -> float:
+        if not old.get("playing"):
+            return old["position_ms"]
+        return old["position_ms"] + (time.monotonic() - old.get("_at", time.monotonic())) * 1000
+
+    def music_art(self) -> tuple[bytes, str] | None:
+        from . import music
+
+        track = self.music.get("track") or {}
+        return music.cover_bytes(track.get("art_url", "")) if track.get("art_url") else None
 
     def _from_tools(self, payload: dict[str, Any]) -> None:
         if payload.get("type") == "theme":
@@ -555,6 +614,7 @@ class Emporio:
                 "lon": settings.longitude,
             },
             "panel": self.panel,
+            "music": self.music,
         }
 
     def handle_ui(self, msg: dict[str, Any]) -> None:
