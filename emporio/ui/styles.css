@@ -808,3 +808,15 @@ html[data-theme="midnight"] .aurora i { opacity: .28; }
 /* Simple cards keep their own height instead of stretching down the column */
 .left .card.tap { flex: 0 0 auto; }
 .left .card.tap .card-body { flex: none; overflow: visible; }
+
+/* Numbers: Manrope, a crisp, professional face that stays bold.
+   Same-width digits so the clock and counts don't wiggle as they change. */
+:root { --num: "Manrope", "SF Pro Display", -apple-system, "Inter Tight", sans-serif; }
+.time, .stat-num, .big-number, .summary-strip .s-value, .inv-price, .weather .w-temp, .seg-count, .badge {
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+.time { font-weight: 800; letter-spacing: -0.04em; }
+.stat-num { font-weight: 800; letter-spacing: -0.035em; }
+.big-number, .summary-strip .s-value, .inv-price, .weather .w-temp { font-weight: 700; letter-spacing: -0.02em; }
