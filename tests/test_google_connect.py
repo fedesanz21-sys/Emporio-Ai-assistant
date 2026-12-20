@@ -271,7 +271,7 @@ def test_school_before_setup_opens_setup(emporio_dir, monkeypatch):
     assert "school account at the end" in out
 
 
-def test_setup_asks_about_school_account(emporio_dir, monkeypatch, capsys):
+def test_setup_no_longer_asks_for_a_school_sign_in(emporio_dir, monkeypatch, capsys):
     (emporio_dir / "credentials.json").write_text(json.dumps(CLIENT))
     signed = []
     monkeypatch.setattr(g, "login", lambda school_account=False: signed.append(school_account))
@@ -279,4 +279,32 @@ def test_setup_asks_about_school_account(emporio_dir, monkeypatch, capsys):
     monkeypatch.setattr(g, "unread_count", lambda: 1)
     monkeypatch.setattr(g, "homework", lambda d: {"courses": ["Math"], "due_soon": [], "overdue": []})
     assert gs.run() == 0
-    assert signed == [False, True]
+    assert signed == [False]
+    assert "Forward" in capsys.readouterr().out
+
+
+def test_sign_in_accepts_renamed_permissions(emporio_dir, monkeypatch):
+    """Google can grant classroom.student-submissions.me instead of coursework.me."""
+    import google_auth_oauthlib.flow as flow_mod
+
+    (emporio_dir / "credentials.json").write_text(json.dumps(CLIENT))
+    monkeypatch.delenv("OAUTHLIB_RELAX_TOKEN_SCOPE", raising=False)
+    seen = {}
+
+    class FakeCreds:
+        def to_json(self):
+            return "{}"
+
+    class FakeFlow:
+        @classmethod
+        def from_client_secrets_file(cls, path, scopes):
+            return cls()
+
+        def run_local_server(self, **kw):
+            seen["relax"] = os.environ.get("OAUTHLIB_RELAX_TOKEN_SCOPE")
+            return FakeCreds()
+
+    monkeypatch.setattr(flow_mod, "InstalledAppFlow", FakeFlow)
+    g.login()
+    assert seen["relax"] == "1"
+    assert (emporio_dir / "google_token.json").exists()

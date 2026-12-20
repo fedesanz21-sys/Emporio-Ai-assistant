@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import html
 import logging
+import os
 import re
 import sys
 import threading
@@ -53,11 +54,12 @@ def friendly_error(exc: Exception) -> str:
                 f"Run connect_google.{SCRIPT_EXT} again, or enable it in Google Cloud.")
     if "invalid_grant" in low or "token has been expired or revoked" in low:
         return f"The Google sign-in expired. Say 'connect my Gmail' or run connect_google.{SCRIPT_EXT}."
-    if "access_denied" in low or "admin_policy_enforced" in low or (
+    if "access_not_configured" in low or "access_denied" in low or "admin_policy_enforced" in low or (
         status == 403 and "classroom" in low
     ):
-        return ("Google said no. If it's Classroom, your school may block outside apps from "
-                "reading it; that's the school's setting, not a bug.")
+        return ("Google said no. If it's Classroom, your school blocks outside apps from it. "
+                "Forward your school Gmail to your personal Gmail and I'll read Classroom "
+                "from its emails instead.")
     if "access blocked" in low or "not completed the google verification" in low:
         return ("Google blocked the sign-in. In Google Cloud, Google Auth Platform, Audience: "
                 "click Publish app, or add your email under Test users.")
@@ -102,6 +104,10 @@ def login(school_account: bool = False) -> None:
             "download it from Google Cloud Console and put it in the Emporio folder."
         )
     scopes = CLASSROOM_SCOPES if school_account else SCOPES
+    # Google sometimes grants a newer name for a permission than the one asked for
+    # (classroom.coursework.me -> classroom.student-submissions.me). Accept that
+    # instead of failing the sign-in with "Scope has changed".
+    os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
     flow = InstalledAppFlow.from_client_secrets_file(str(secrets), scopes)
     creds = flow.run_local_server(port=0, prompt="consent select_account")
     target = (
@@ -387,7 +393,83 @@ def _course_homework(course: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _classroom_emails(days: int, limit: int = 30) -> list[dict[str, Any]]:
+    """Classroom's notification emails in Gmail, with their text."""
+    from . import classroom_mail
+
+    svc = _service("gmail", "v1")
+    resp = (
+        svc.users()
+        .messages()
+        .list(userId="me", q=classroom_mail.QUERY.format(days=days), maxResults=limit)
+        .execute()
+    )
+    out = []
+    for m in resp.get("messages", []):
+        msg = svc.users().messages().get(userId="me", id=m["id"], format="full").execute()
+        payload = msg.get("payload", {})
+        headers = payload.get("headers", [])
+        out.append({
+            "id": m["id"],
+            "from": _sender_name(_header(headers, "From")),
+            "subject": _header(headers, "Subject"),
+            "date": _header(headers, "Date"),
+            "snippet": html.unescape(msg.get("snippet", "")),
+            "body": _body_text(payload)[:3000],
+        })
+    return out
+
+
+def _homework_from_mail(days_ahead: int) -> dict[str, Any]:
+    from . import classroom_mail
+
+    return classroom_mail.homework(_classroom_emails(45), days_ahead)
+
+
+def _use_mail_instead(api_call, mail_call):
+    """Classroom itself first; its emails when the school blocks it or there are no classes."""
+    source = settings.classroom_source
+    if source == "email":
+        return mail_call()
+    if source == "classroom":
+        return api_call()
+    try:
+        result = api_call()
+    except GoogleNotConnected:
+        raise
+    except Exception as exc:
+        log.info("Classroom itself didn't answer (%s); reading its emails instead.", exc)
+        try:
+            return mail_call()
+        except Exception:
+            raise exc from None
+    if result.get("courses") or result.get("posts"):
+        return result
+    try:
+        mail = mail_call()
+    except Exception:
+        return result
+    return mail if (mail.get("courses") or mail.get("posts") or mail.get("due_soon")) else result
+
+
 def homework(days_ahead: int = 7, include_overdue: bool = True) -> dict[str, Any]:
+    from . import classroom_browser
+
+    source = settings.classroom_source
+    # Signed in to Classroom in Emporio's Chrome ("check my Classroom"): read it there.
+    if source == "browser" or (source == "auto" and classroom_browser.has_signed_in()):
+        return classroom_browser.homework(days_ahead)
+    result = _use_mail_instead(
+        lambda: _homework_api(days_ahead, include_overdue),
+        lambda: _homework_from_mail(days_ahead),
+    )
+    if not result.get("courses") and not result.get("due_soon"):
+        result["hint"] = ("Classroom isn't readable here yet. Tell the user to say "
+                          "'Emporio, check my Classroom' to read it through Chrome.")
+    return result
+
+
+def _homework_api(days_ahead: int = 7, include_overdue: bool = True) -> dict[str, Any]:
     svc = _service("classroom", "v1")
     courses = _list_all(
         lambda tok: svc.courses().list(
@@ -468,6 +550,16 @@ def _course_posts(course: dict[str, Any], since: datetime) -> list[dict[str, Any
 
 def class_posts(days_back: int = 3, course: str = "") -> dict[str, Any]:
     """What teachers posted in the class stream lately (announcements)."""
+    from . import classroom_mail
+
+    days = max(1, int(days_back or 3))
+    return _use_mail_instead(
+        lambda: _class_posts_api(days, course),
+        lambda: classroom_mail.posts(_classroom_emails(days + 1), days, course),
+    )
+
+
+def _class_posts_api(days_back: int = 3, course: str = "") -> dict[str, Any]:
     svc = _service("classroom", "v1")
     courses = _list_all(
         lambda tok: svc.courses().list(
