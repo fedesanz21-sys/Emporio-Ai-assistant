@@ -171,6 +171,12 @@ class Settings:
     # Speak up on his own when new homework or new important email arrives.
     announce_homework: bool = field(default_factory=lambda: _bool("ANNOUNCE_HOMEWORK", True))
     announce_email: bool = field(default_factory=lambda: _bool("ANNOUNCE_EMAIL", True))
+    # Where homework comes from: "auto" (Classroom itself, or Classroom's notification
+    # emails in Gmail when the school blocks it), "classroom" or "email".
+    # "Emporio, check my Classroom" only reads classes whose name contains this
+    # (written any way: "4º ESO", "4 ESO", "4º de ESO"). Empty reads every class.
+    classroom_classes: str = field(default_factory=lambda: _get("CLASSROOM_CLASSES", "4º ESO"))
+    classroom_source: str = field(default_factory=lambda: (_get("CLASSROOM_SOURCE", "auto") or "auto").lower())
     # Hours when he stays quiet (24h clock, "start-end"). Alerts still show on screen.
     quiet_hours: str = field(default_factory=lambda: _get("QUIET_HOURS", "23-8"))
 

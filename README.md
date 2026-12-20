@@ -11,6 +11,7 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | "Emporio, what new messages do I have?" | He sums up your unread Gmail. |
 | "Emporio, read me the one from my teacher." | He reads that email. |
 | "Emporio, do I have any homework today?" | He checks Google Classroom and says what's due. |
+| "Emporio, check my Classroom." | He reads your Classroom (4º ESO classes) and fills the Classroom card with clickable tasks. |
 | "Emporio, what did my teacher post?" | He reads the latest posts in your Classroom class streams. |
 | "Emporio, connect my Gmail." | He sets up Gmail and Classroom, or signs you in again. |
 | "Emporio, open Discord." / "open YouTube" | He opens the app, or the website. |
@@ -83,8 +84,21 @@ Say **"Emporio, connect my Gmail"** (or double-click **`connect_google.command`*
 
 Then ask: "Emporio, check my email", "any homework this week?", "what did my Math teacher post?". If the sign-in ever expires, just say "Emporio, connect my Gmail" again.
 
-**Is your Classroom on a school account** (different from your Gmail)? At the end the setup asks; type **y** and sign in with the school account. Later you can also say **"Emporio, connect my school account"** (or run `connect_school_account.command`).
-Some schools block outside apps from reading Classroom. If Emporio says Google said no for Classroom, that's the school's setting, not a bug.
+#### Classroom on a school account
+**Easiest: "Emporio, check my Classroom"** (or just "Emporio, Classroom"). The first time, a Chrome window opens on Classroom: sign in with your school account there, once. Then say it again. From then on Emporio reads Classroom in that Chrome without showing it (no window), takes only your classes whose name has **4º ESO** in it, and fills the Classroom card on the right: the task, the class, when it's due. Click a task to open it in Classroom. He also says what's due, and refreshes the card by himself every 45 minutes or so. It needs Google Chrome. To read other classes, set `CLASSROOM_CLASSES` in `.env` (for example `CLASSROOM_CLASSES=1º Bachillerato`, or empty for all).
+
+**Or, if your school lets you forward email:**
+Most schools block outside apps from Classroom's API ("Acceso bloqueado: el administrador de tu institución debe revisar Emporio", error `access_not_configured`). No problem: Classroom emails every new assignment, post and reminder to your school Gmail. Send those to your personal Gmail and Emporio reads your homework from them.
+
+In your **school** Gmail, on a computer:
+1. Gear icon (top right) → **See all settings** → **Forwarding and POP/IMAP** → **Add a forwarding address**. Type your personal Gmail → **Next** → **Proceed** → **OK**.
+2. Open your **personal** Gmail: there's an email from Google with a confirmation link. Click it.
+3. Back in the school Gmail, type `from:classroom.google.com` in the search box, click the sliders icon at its right end → **Create filter** → tick **Forward it to** and pick your personal Gmail → **Create filter**. (Only Classroom's emails get sent, not the rest of your school mail.)
+4. In Classroom (classroom.google.com → ☰ → **Settings**), check that **Email notifications** are on.
+
+From then on, "Emporio, any homework?" and "what did my teacher post?" work from those emails. He can't see what you've already turned in (the emails don't say), but he skips work the teacher has returned. If **Add a forwarding address** isn't there or is greyed out, your school blocks forwarding too, and Classroom can't reach Emporio.
+
+Set `CLASSROOM_SOURCE=email` in `.env` to always use the emails (by default he tries Classroom itself first).
 
 **If Google makes you sign in again every week:** the app is still in "Testing" mode. In **Google Auth Platform → Audience**, click **Publish app**. You'll still see the "unverified" warning when you sign in, which is fine for your own use.
 
@@ -180,6 +194,8 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 - `emporio/pc_control.py`: Windows apps and media keys, PC status, websites
 - `emporio/google_services.py`: Gmail and Classroom
 - `emporio/google_setup.py`: the step-by-step Gmail and Classroom setup
+- `emporio/classroom_browser.py`: "check my Classroom", read through Emporio's own Chrome
+- `emporio/classroom_mail.py`: homework from Classroom's notification emails (for schools that block Classroom)
 - `emporio/weather.py`, `emporio/investments.py`, `emporio/projects.py`, `emporio/spotify.py`: the v2 features
 - `emporio/quick.py`: instant commands; `emporio/focus.py`: concentrate mode
 - `emporio/ui/crimson.js`: the animated Crimson background
