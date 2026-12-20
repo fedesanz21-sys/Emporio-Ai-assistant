@@ -4,6 +4,7 @@
   const layer = $("panelLayer");
   const chartTip = $("chartTip");
   let onClose = () => {};
+  let send = () => {};
   let current = null;
   let lastData = null;
 
@@ -212,6 +213,104 @@
     body.appendChild(grid);
   }
 
+  // ---------------------------------------------------------- Gmail view
+  // Gmail inside Emporio: important and other emails, click one to read it here.
+  let gmailTab = "important";
+  let openEmailId = null;
+
+  function renderGmail(d) {
+    $("panelTitle").textContent = "Gmail";
+    const body = $("panelBody");
+    if (d.loading && body.querySelector(".gmail")) return;  // keep the old list while it refreshes
+    body.replaceChildren();
+    if (d.loading) {
+      $("panelSub").textContent = "Loading";
+      const sk = el("div", "gmail");
+      for (let i = 0; i < 7; i++) sk.appendChild(el("div", "skeleton"));
+      body.appendChild(sk);
+      return;
+    }
+    if (d.error) {
+      $("panelSub").textContent = "";
+      body.appendChild(el("div", "empty", d.error));
+      return;
+    }
+    const lists = { important: d.important || [], other: d.other || [] };
+    const unread = (k) => lists[k].filter((e) => e.unread).length;
+    $("panelSub").textContent = d.unread_important ? `${d.unread_important} unread important` : "All caught up";
+
+    const wrap = el("div", "gmail");
+    const seg = el("div", "segmented");
+    const thumb = el("span", "seg-thumb");
+    seg.appendChild(thumb);
+    const tabs = {};
+    for (const [key, label] of [["important", "Important"], ["other", "Everything else"]]) {
+      const b = el("button", "seg-btn" + (gmailTab === key ? " on" : ""));
+      b.appendChild(document.createTextNode(label));
+      const n = unread(key);
+      if (n) b.appendChild(el("span", "seg-count", String(n)));
+      b.addEventListener("click", () => { gmailTab = key; openEmailId = null; draw(); });
+      seg.appendChild(b);
+      tabs[key] = b;
+    }
+    wrap.appendChild(seg);
+    const list = el("div", "mail-list");
+    wrap.appendChild(list);
+    body.appendChild(wrap);
+
+    function draw() {
+      for (const k in tabs) tabs[k].classList.toggle("on", k === gmailTab);
+      seg.classList.toggle("right", gmailTab === "other");
+      list.replaceChildren();
+      const items = lists[gmailTab];
+      if (!items.length) list.appendChild(el("div", "empty", "Nothing here."));
+      items.forEach((e, idx) => {
+        const row = el("div", "mail" + (e.unread ? " unread" : ""));
+        row.style.animationDelay = `${Math.min(idx, 12) * 28}ms`;
+        row.dataset.id = e.id;
+        const top = el("div", "mail-top");
+        top.appendChild(el("span", "mail-from", e.from));
+        top.appendChild(el("span", "mail-when", e.when || ""));
+        row.appendChild(top);
+        row.appendChild(el("div", "mail-subject", e.subject));
+        row.appendChild(el("div", "mail-snippet", e.snippet || ""));
+        const full = el("div", "mail-full");
+        row.appendChild(full);
+        row.addEventListener("click", (ev) => {
+          if (ev.target.closest(".mail-full")) return;
+          const opening = !row.classList.contains("open");
+          list.querySelectorAll(".mail.open").forEach((r) => r.classList.remove("open"));
+          openEmailId = opening ? e.id : null;
+          if (!opening) return;
+          row.classList.add("open");
+          row.classList.remove("unread");
+          if (!full.dataset.loaded) {
+            full.replaceChildren(el("div", "skeleton"), el("div", "skeleton short"));
+            send({ type: "read_email", id: e.id });
+          }
+        });
+        list.appendChild(row);
+      });
+    }
+    draw();
+  }
+
+  function emailBody(id, email) {
+    const row = document.querySelector(`.mail[data-id="${CSS.escape(id)}"]`);
+    if (!row) return;
+    const full = row.querySelector(".mail-full");
+    full.replaceChildren();
+    full.dataset.loaded = "1";
+    if (!email || email.error) {
+      full.appendChild(el("div", "mail-text", (email && email.error) || "Couldn’t open this email."));
+      return;
+    }
+    full.appendChild(el("div", "mail-text", email.body || "(This email has no text.)"));
+    const a = el("button", "mail-open", "Open in Gmail");
+    a.addEventListener("click", () => send({ type: "open_link", url: `https://mail.google.com/mail/u/0/#inbox/${id}` }));
+    full.appendChild(a);
+  }
+
   // An email he wrote for you: shown before it's sent, and once it's sent.
   function renderEmail(d) {
     const sent = d.status === "sent";
@@ -241,6 +340,7 @@
     if (panel === "investments") renderInvestments(data || {});
     else if (panel === "projects") renderProjects(data || {});
     else if (panel === "email") renderEmail(data || {});
+    else if (panel === "gmail") renderGmail(data || {});
     layer.classList.add("open");
     layer.setAttribute("aria-hidden", "false");
   }
@@ -270,6 +370,8 @@
     },
     update(panel, data) { if (current === panel) open(panel, data); },
     onClose(fn) { onClose = fn; },
+    setSend(fn) { send = fn; },
+    emailBody,
     get current() { return current; },
   };
 })();

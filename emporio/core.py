@@ -253,6 +253,9 @@ class Emporio:
             return
         if payload.get("type") == "panel":
             self.panel = payload if payload.get("panel") else None
+        if payload.get("type") == "open_gmail":
+            self.open_gmail()
+            return
         if payload.get("type") == "classroom_checked":
             self._classroom_checked(payload)
             return
@@ -318,6 +321,34 @@ class Emporio:
         self.broadcast({"type": "tool", "name": name, "args": args})
         if name in {"check_email", "read_email", "check_homework", "class_posts"}:
             self._refresh_now.set()
+        if name in {"check_email", "read_email"}:
+            # Anything about email: the big Gmail view opens, like the investments page.
+            self.open_gmail(quiet_if_open=True)
+
+    # ------------------------------------------------------------- Gmail view
+
+    def open_gmail(self, quiet_if_open: bool = False) -> None:
+        """Show the big Gmail view (important and other emails) over the screen."""
+        if quiet_if_open and self.panel and self.panel.get("panel") == "gmail":
+            return
+
+        def load() -> None:
+            self._from_tools({"type": "panel", "panel": "gmail", "data": {"loading": True}})
+            try:
+                data = google.gmail_overview()
+            except Exception as exc:
+                data = {"error": google.friendly_error(exc)}
+            if self.panel and self.panel.get("panel") == "gmail":  # still open
+                self._from_tools({"type": "panel", "panel": "gmail", "data": data})
+
+        threading.Thread(target=load, name="gmail-view", daemon=True).start()
+
+    def _send_email_body(self, message_id: str) -> None:
+        try:
+            data = google.read_email(message_id)
+        except Exception as exc:
+            data = {"error": google.friendly_error(exc)}
+        self.broadcast({"type": "email_body", "id": message_id, "email": data})
 
     # -------------------------------------------------------------- worker
 
@@ -509,14 +540,8 @@ class Emporio:
                 self._alert(line)
             return
         try:
-            widgets["mail"] = {
-                "unread": google.unread_count(),
-                "items": [
-                    {"from": e["from"], "subject": e["subject"], "unread": e["unread"],
-                     "link": f"https://mail.google.com/mail/u/0/#inbox/{e['id']}"}
-                    for e in google.latest_emails(8)
-                ],
-            }
+            today = google.unread_important_today()
+            widgets["mail"] = {"today": today["count"], "senders": today["senders"]}
             if settings.announce_email:
                 fresh = google.list_emails(
                     "is:unread in:inbox category:primary newer_than:1d -from:classroom.google.com", 10
@@ -653,6 +678,23 @@ class Emporio:
             self.set_theme(str(msg.get("theme", "")))
         elif kind == "panel_closed":
             self.panel = None
+        elif kind == "open_gmail":
+            self.open_gmail()
+        elif kind == "read_email" and msg.get("id"):
+            threading.Thread(target=self._send_email_body, args=(str(msg["id"]),),
+                             daemon=True).start()
+        elif kind == "open_classroom":
+            from . import classroom_browser
+
+            def go() -> None:
+                try:
+                    classroom_browser.open_visible(classroom_browser.PAGES["assigned"])
+                except Exception:
+                    import webbrowser
+
+                    webbrowser.open(classroom_browser.PAGES["assigned"])
+
+            threading.Thread(target=go, daemon=True).start()
         elif kind == "open_link":
             url = str(msg.get("url", ""))
             if url.startswith("https://mail.google.com/"):

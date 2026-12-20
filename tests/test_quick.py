@@ -60,7 +60,6 @@ def test_matches(mac, said, tool, args):
 
 @pytest.mark.parametrize("said", [
     "Yo Emporio, I'm back.",
-    "Emporio, open my email",              # Gmail, not the Mail app: the AI decides
     "Emporio, open Spotify and play Drake",  # more than one thing
     "Emporio, open Fortnite",              # not installed: the AI explains
     "Emporio, open spot",                  # too vague, no guessing
@@ -239,3 +238,16 @@ def test_streaming_answer_speaks_sentence_by_sentence(mac, monkeypatch):
     assert e.history[-1]["text"] == "Yo Fede, what's good? Spotify's on."
     assert {"type": "state", "state": "speaking"} in e.sent or any(
         m.get("state") == "speaking" for m in e.sent if isinstance(m, dict))
+
+
+@pytest.mark.parametrize("said", [
+    "Emporio, open my email", "Emporio, show me my Gmail", "Emporio, Gmail", "Emporio, my emails",
+    "Emporio, enséñame mis correos", "Emporio, open my inbox",
+])
+def test_gmail_view_opens_instantly(said, mac):
+    found = quick.match(said)
+    assert found is not None and found.tool == "show_gmail"
+
+
+def test_check_my_email_still_goes_to_the_ai(mac):
+    assert quick.match("Emporio, check my email") is None

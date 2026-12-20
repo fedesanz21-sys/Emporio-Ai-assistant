@@ -280,31 +280,90 @@ def list_emails(query: str = "is:unread in:inbox", max_results: int = 10) -> dic
     )
     ids = [m["id"] for m in resp.get("messages", [])]
     emails = []
-    for mid in ids:
-        msg = (
-            svc.users()
-            .messages()
-            .get(
-                userId="me",
-                id=mid,
-                format="metadata",
-                metadataHeaders=["From", "Subject", "Date"],
-            )
-            .execute()
-        )
+    for mid, msg in zip(ids, _metadata(svc, ids)):
+        if not msg:
+            continue
         headers = msg.get("payload", {}).get("headers", [])
+        labels = msg.get("labelIds", [])
         emails.append(
             {
                 "id": mid,
                 "from": _sender_name(_header(headers, "From")),
                 "subject": _header(headers, "Subject") or "(no subject)",
                 "date": _header(headers, "Date"),
+                "when": _when(_header(headers, "Date")),
                 "snippet": html.unescape(msg.get("snippet", "")),
-                "unread": "UNREAD" in msg.get("labelIds", []),
+                "unread": "UNREAD" in labels,
+                "important": "IMPORTANT" in labels,
             }
         )
     total = resp.get("resultSizeEstimate", len(emails))
     return {"query": query, "total_estimate": total, "emails": emails}
+
+
+def _metadata(svc: Any, ids: list[str]) -> list[dict[str, Any] | None]:
+    """Headers of many emails: in one batched request when possible (much faster)."""
+    def req(mid: str):
+        return svc.users().messages().get(
+            userId="me", id=mid, format="metadata", metadataHeaders=["From", "Subject", "Date"]
+        )
+
+    if not ids:
+        return []
+    if not hasattr(svc, "new_batch_http_request"):
+        return [req(mid).execute() for mid in ids]
+    results: dict[str, Any] = {}
+
+    def done(request_id: str, response: Any, exception: Exception | None) -> None:
+        results[request_id] = None if exception else response
+
+    batch = svc.new_batch_http_request(callback=done)
+    for mid in ids:
+        batch.add(req(mid), request_id=mid)
+    batch.execute()
+    return [results.get(mid) for mid in ids]
+
+
+def _when(raw_date: str) -> str:
+    """'14:05' today, 'Yesterday', 'Mon', or '18 Dec'."""
+    from email.utils import parsedate_to_datetime
+
+    try:
+        d = parsedate_to_datetime(raw_date).astimezone()
+    except Exception:
+        return ""
+    today = date.today()
+    if d.date() == today:
+        return d.strftime("%H:%M")
+    if d.date() == today - timedelta(days=1):
+        return "Yesterday"
+    if (today - d.date()).days < 7:
+        return d.strftime("%a")
+    return f"{d.day} {d.strftime('%b')}"
+
+
+def unread_important_today() -> dict[str, Any]:
+    """For the Gmail card: unread important emails that arrived today."""
+    svc = _service("gmail", "v1")
+    q = f"in:inbox is:unread is:important after:{date.today():%Y/%m/%d}"
+    resp = svc.users().messages().list(userId="me", q=q, maxResults=100).execute()
+    ids = [m["id"] for m in resp.get("messages", [])]
+    senders: list[str] = []
+    for msg in _metadata(svc, ids[:3]):
+        if msg:
+            name = _sender_name(_header(msg.get("payload", {}).get("headers", []), "From"))
+            if name and name not in senders:
+                senders.append(name)
+    return {"count": len(ids), "senders": senders}
+
+
+def gmail_overview(limit: int = 25) -> dict[str, Any]:
+    """The big Gmail view: important and other emails from the inbox."""
+    important = list_emails("in:inbox is:important", limit)["emails"]
+    other = list_emails("in:inbox -is:important", limit)["emails"]
+    return {"important": important, "other": other,
+            "unread_important": sum(1 for e in important if e["unread"]),
+            "updated": datetime.now().strftime("%H:%M")}
 
 
 def read_email(message_id: str) -> dict[str, Any]:
