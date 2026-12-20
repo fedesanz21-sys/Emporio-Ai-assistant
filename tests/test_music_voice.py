@@ -583,3 +583,152 @@ def test_full_sentences_go_straight_through():
                   "Emporio, what's the weather like", "Emporio, turn it on", "Emporio, what is this",
                   "Emporio, what's on", "Emporio, can you play"]:
         assert not ears_mod._looks_unfinished(said)
+
+
+# ------------------------------------------- music dropouts and his name over music
+
+class SegModel:
+    """Returns one segment with the given confidence."""
+
+    def __init__(self, text, no_speech=0.0, logprob=-0.2):
+        self.text, self.no_speech, self.logprob = text, no_speech, logprob
+
+    def transcribe(self, audio, **kw):
+        seg = types.SimpleNamespace(text=self.text, no_speech_prob=self.no_speech, avg_logprob=self.logprob,
+                                    words=[types.SimpleNamespace(word=w, start=0.3 * i)
+                                           for i, w in enumerate(self.text.split())])
+        return [seg], types.SimpleNamespace(language="en")
+
+
+def _ears_ignored(music=True):
+    heard, ignored = [], []
+    e = ears_mod.Ears(on_heard=lambda *a: heard.append(a), on_state=lambda s: None,
+                      music_on=lambda: music, on_wake=lambda: None, on_ignored=lambda: ignored.append(1))
+    return e, heard, ignored
+
+
+def test_nothing_heard_brings_the_music_back(monkeypatch):
+    """The 30 s silence: the music was turned down, then the sentence came out empty and
+    nothing ever turned it back up."""
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    e, heard, ignored = _ears_ignored()
+    e._model = SegModel("")
+    e._woke = e._music_utt = True
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert heard == [] and ignored == [1]
+
+
+def test_failed_transcription_brings_the_music_back(monkeypatch):
+    e, _, ignored = _ears_ignored()
+
+    class Broken:
+        def transcribe(self, *a, **kw):
+            raise RuntimeError("boom")
+
+    e._model = Broken()
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert ignored == [1]
+
+
+def test_music_stays_down_while_waiting_for_the_question(monkeypatch):
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    e, _, ignored = _ears_ignored()
+    e._model = SegModel("")
+    e._name_until = ears_mod.time.time() + 10
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert ignored == []
+
+
+def test_unsure_name_over_music_is_ignored(monkeypatch):
+    """Whisper 'hearing' his name in a song (low confidence) doesn't make him answer."""
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    for model in (SegModel("Emporio", logprob=-1.4), SegModel("Emporio what's up", no_speech=0.5)):
+        e, heard, _ = _ears_ignored()
+        e._model = model
+        e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+        assert heard == [] or heard[0][1] is False
+    e, heard, _ = _ears_ignored()
+    e._model = SegModel("Emporio, what time is it?")
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert heard[0][1] is True
+
+
+def test_unsure_name_doesnt_turn_the_music_down():
+    e, _, _ = _ears_ignored()
+    woke = []
+    e.on_wake = lambda: woke.append(1)
+    e._model = SegModel("Emporio what", logprob=-1.5)
+    assert e._spot([np.zeros(ears_mod.FRAME, dtype=np.float32)] * 100) is None and woke == []
+
+
+def test_name_heard_over_music_isnt_lost_in_the_full_sentence(monkeypatch):
+    """The quick check heard 'Emporio'; the full sentence wrote it a bit off: still for him."""
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    e, heard, _ = _ears_ignored()
+    e._model = SegModel("Emporio what")
+    e._spot([np.zeros(ears_mod.FRAME, dtype=np.float32)] * 100)
+    e._model = SegModel("Emporia, what time is it?")
+    e._handle(np.ones(16000, dtype=np.float32) * 0.1)
+    assert heard[0][1] is True
+
+
+def test_sentence_over_music_ends_when_you_stop(monkeypatch):
+    """After his name the song keeps the mic 'loud': he still notices you stopped,
+    instead of waiting 20 s."""
+    monkeypatch.setattr(settings, "whisper_language", "en")
+    e, heard, _ = _ears_ignored()
+    e._model = SegModel("Emporio what time is it")
+    rng = np.random.default_rng(1)
+    for _ in range(int(10 * ears_mod.SAMPLE_RATE / ears_mod.FRAME)):  # 10 s of steady song
+        e._frames.put((rng.standard_normal(ears_mod.FRAME) * 0.05).astype(np.float32))
+    handled = []
+    e._handle = lambda audio, final=False: (handled.append(len(audio)), e._stop.set())
+    loop = ears_mod.threading.Thread(target=e._segment_loop, daemon=True)
+    loop.start()
+    loop.join(5)
+    e._stop.set()
+    assert handled and handled[0] / ears_mod.SAMPLE_RATE < 5
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(duck_mod.time, "time", lambda: now["t"])
+    return now
+
+
+def test_song_noise_cant_keep_the_music_down(ducker, clock):
+    ducker.duck()
+    ducker.busy["now"] = True  # the song itself sounds like talking
+    ducker.release(after=1.5)
+    ducker._cancel_timer()
+    ducker._release_when_quiet()
+    assert ducker.players.volumes["Spotify"] == 12
+    clock["t"] += duck_mod._TALK_HOLD_S + 2
+    ducker._cancel_timer()
+    ducker._release_when_quiet()
+    assert ducker.players.volumes["Spotify"] == 80
+
+
+def test_music_stays_down_while_he_answers(ducker, clock):
+    answering = {"now": True}
+    ducker._answering = lambda: answering["now"]
+    ducker.duck()
+    clock["t"] += 60
+    ducker._cancel_timer()
+    ducker._release_when_quiet()
+    ducker._check_stuck()
+    assert ducker.players.volumes["Spotify"] == 12
+    answering["now"] = False
+    ducker._cancel_timer()
+    ducker._release_when_quiet()
+    assert ducker.players.volumes["Spotify"] == 80
+
+
+def test_music_never_stays_quiet_for_nothing(ducker, clock):
+    ducker.duck()  # turned down, but nobody ever says to bring it back
+    ducker._check_stuck()
+    assert ducker.players.volumes["Spotify"] == 12  # too soon
+    clock["t"] += duck_mod._MAX_DOWN_S + 1
+    ducker._check_stuck()
+    assert ducker.players.volumes["Spotify"] == 80

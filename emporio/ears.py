@@ -29,9 +29,17 @@ _MAX_UTTERANCE_S = 20.0
 _PRE_ROLL_FRAMES = 10  # keep 300 ms before speech starts so the first word isn't cut
 # While music plays, listen for his name every this often during speech, so the music
 # can be turned down right away instead of after you've finished talking.
-_SPOT_EVERY_S = 0.6
+_SPOT_EVERY_S = 0.4
 _SPOT_WINDOW_S = 2.5
-_SPOT_BACK_S = 0.15  # start the kept recording a little before the name
+_SPOT_BACK_S = 0.3  # start the kept recording a little before the name (never clip it)
+# Over music, a line only counts as his name when Whisper is sure of it: songs make it
+# "hear" words that aren't there, and the name is what it's told to expect.
+_MUSIC_MAX_NO_SPEECH = 0.4
+_MUSIC_MIN_LOGPROB = -1.0
+# After his name over music, the end of your sentence is found against the (turned
+# down) song's own level, not the quiet room's, so he doesn't wait for 20 s of song.
+_FLOOR_FRAMES = 50  # 1.5 s
+_FLOOR_RATIO = 2.0
 
 
 def _normalize(text: str) -> str:
@@ -197,6 +205,7 @@ class Ears:
         on_name_only: Callable[[], None] | None = None,
         music_on: Callable[[], bool] | None = None,
         on_wake: Callable[[], None] | None = None,
+        on_ignored: Callable[[], None] | None = None,
     ):
         """on_heard(text, addressed, language): addressed=True when the name was said or
         we're inside the follow-up window. on_state('listening'|'hearing'|'muted')."""
@@ -231,6 +240,10 @@ class Ears:
         # moment his name is heard.
         self.music_on = music_on
         self.on_wake = on_wake
+        # Called when a sentence turned out not to be for him (nothing heard, no name),
+        # so music turned down for it always comes back.
+        self.on_ignored = on_ignored
+        self._spotted = False  # his name was heard by the quick check over the music
         self.talking = False  # you're in the middle of a sentence
         self._music_utt = False  # music was playing during this sentence
         self._woke = False  # his name was already heard in this sentence
@@ -335,6 +348,7 @@ class Ears:
         max_frames = int(_MAX_UTTERANCE_S * SAMPLE_RATE / FRAME)
         spot_every = int(_SPOT_EVERY_S * SAMPLE_RATE / FRAME)
         last_spot = 0
+        recent: list[float] = []  # loudness of the last frames, while his name is being answered
 
         while not self._stop.is_set():
             self._flush_pending(in_speech)
@@ -364,6 +378,15 @@ class Ears:
                 continue
 
             speech.append(frame)
+            if self._woke and self._music_utt:
+                recent.append(rms)
+                if len(recent) > _FLOOR_FRAMES:
+                    recent.pop(0)
+                if len(recent) == _FLOOR_FRAMES:
+                    # The song keeps the mic busy: you've stopped when it's back to its level.
+                    loud = loud and rms > float(np.percentile(recent, 20)) * _FLOOR_RATIO
+            else:
+                recent = []
             if loud:
                 voiced += 1
                 silent = 0
@@ -390,8 +413,11 @@ class Ears:
                     speech = speech[-int(_SPOT_WINDOW_S * SAMPLE_RATE / FRAME) - spot_every:]
                 audio = np.concatenate(speech)
                 speech = []
+                recent = []
                 if voiced * FRAME / SAMPLE_RATE >= _MIN_SPEECH_S:
                     self._handle(audio)
+                else:
+                    self._not_for_me()
                 if not self._paused.is_set() and not self.muted:
                     self.on_state("listening")
 
@@ -401,6 +427,7 @@ class Ears:
         self.last_voice_at = self._speech_started
         self.talking = True
         self._woke = False
+        self._spotted = False
         self._music_utt = False
         self.on_state("hearing")
         if self.on_speech_begin:
@@ -421,6 +448,15 @@ class Ears:
             return bool(self.music_on())
         except Exception:
             return False
+
+    def _not_for_me(self) -> None:
+        """The sentence wasn't for him: let the music come back (unless he's still
+        waiting for your question after his name)."""
+        if self.on_ignored and time.time() >= self._name_until:
+            try:
+                self.on_ignored()
+            except Exception:
+                log.debug("ignored hook failed", exc_info=True)
 
     def _wake(self) -> None:
         self._woke = True
@@ -447,10 +483,11 @@ class Ears:
         except Exception:
             log.debug("Listening for the name failed", exc_info=True)
             return None
-        text = " ".join(s.text.strip() for s in segments)
+        text = " ".join(s.text.strip() for s in segments if _sure(s))
         if not find_wake(text, settings.wake_words, strict=True):
             return None
         log.info("Heard his name over the music; turning it down")
+        self._spotted = True
         self._wake()
         at = 0.0
         for seg in segments:
@@ -518,15 +555,26 @@ class Ears:
                 initial_prompt=prompt,
                 hotwords=hotwords,
             )
-            text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+            segments = [s for s in segments if s.no_speech_prob < 0.6]
+            text = " ".join(s.text.strip() for s in segments).strip()
         except Exception:
             log.exception("Transcription failed")
+            self._not_for_me()
             return
         self.last_transcribe_s = time.time() - started
         log.info("Transcribed %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, self.last_transcribe_s)
         if not text or len(_normalize(text).strip()) < 2:
+            self._not_for_me()
             return
-        named = find_wake(text, settings.wake_words, strict=music)
+        if music and self._spotted:
+            # The quick check already heard his name clearly: any spelling of it will do.
+            named = find_wake(text, settings.wake_words)
+        elif music:
+            # Only the parts Whisper is sure were said, so a song can't put his name there.
+            sure = " ".join(s.text.strip() for s in segments if _sure(s))
+            named = find_wake(sure, settings.wake_words, strict=True)
+        else:
+            named = find_wake(text, settings.wake_words)
         # With music on, only his name (or the question right after it) counts: the
         # usual "answer without his name" window is off, so songs and chatter are ignored.
         addressed = named or name_wait or (follow_up and not music)
@@ -560,3 +608,9 @@ class Ears:
         # The recording goes along too: Gemini can listen to it directly, which is more
         # accurate than the fast local transcript.
         self.on_heard(text, addressed, language, audio)
+
+
+def _sure(segment) -> bool:
+    """Whisper is confident this part was really said (not made up from the music)."""
+    return (getattr(segment, "no_speech_prob", 0.0) < _MUSIC_MAX_NO_SPEECH
+            and getattr(segment, "avg_logprob", 0.0) > _MUSIC_MIN_LOGPROB)

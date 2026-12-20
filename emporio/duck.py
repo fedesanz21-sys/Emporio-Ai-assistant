@@ -20,6 +20,12 @@ log = logging.getLogger("emporio.duck")
 
 PLAYERS = ("Spotify", "Music")
 _SAVED = DATA_DIR / "ducked.json"  # so a crash never leaves the music stuck quiet
+# The song itself can sound like "still talking" to the mic, so that only keeps the
+# music down this much longer...
+_TALK_HOLD_S = 6.0
+# ...and however it was turned down, it comes back this long after his name was last
+# heard, unless he's thinking or answering.
+_MAX_DOWN_S = 20.0
 
 
 def _osascript(script: str) -> str:
@@ -80,10 +86,15 @@ def parse_volumes(out: str) -> dict[str, int]:
 class Ducker:
     """duck() when he hears his name, release() when he's done answering."""
 
-    def __init__(self, busy: Callable[[], bool] | None = None, run: Callable[[str], str] | None = None):
+    def __init__(self, busy: Callable[[], bool] | None = None, run: Callable[[str], str] | None = None,
+                 answering: Callable[[], bool] | None = None):
         self.enabled = IS_MAC and settings.duck_music
         self._run = run or _osascript
         self._busy = busy or (lambda: False)  # True while you're still talking
+        self._answering = answering or (lambda: False)  # True while he thinks or speaks
+        self._down_at = 0.0  # when his name was last heard (turned down / kept down)
+        self._release_at = 0.0  # when the music was first due back
+        self._watchdog: threading.Timer | None = None
         self._lock = threading.Lock()
         self._saved: dict[str, int] = {}
         self._timer: threading.Timer | None = None
@@ -122,6 +133,8 @@ class Ducker:
             return
         with self._lock:
             self._starting = False
+            self._down_at = time.time()
+            self._release_at = 0.0
             if self._saved:
                 self._cancel_timer()  # you're talking to him again: keep it down
                 return
@@ -134,6 +147,7 @@ class Ducker:
             if found:
                 self._saved = found
                 self._remember(found)
+                self._start_watchdog()
                 log.info("Music down while listening: %s", found)
 
     def duck_soon(self) -> None:
@@ -149,20 +163,57 @@ class Ducker:
         with self._lock:
             if not self._saved and not self._starting:
                 return
+            if not self._release_at:
+                self._release_at = time.time() + after
             self._cancel_timer()
             self._timer = threading.Timer(after, self._release_when_quiet)
             self._timer.daemon = True
             self._timer.start()
 
     def _release_when_quiet(self) -> None:
-        if self._busy():
+        with self._lock:
+            self._timer = None
+            if not self._release_at:
+                self._release_at = time.time()
+            due = self._release_at
+        if self._answering():
+            self.release(1.0)  # he's still on it: keep it down
+            return
+        if self._busy() and time.time() - due < _TALK_HOLD_S:
             self.release(1.0)  # you're still talking: keep it down
             return
         self.restore()
 
+    def _start_watchdog(self) -> None:
+        if self._watchdog is not None:
+            self._watchdog.cancel()
+        self._watchdog = threading.Timer(5.0, self._check_stuck)
+        self._watchdog.daemon = True
+        self._watchdog.start()
+
+    def _check_stuck(self) -> None:
+        """Never leave the song quiet for nothing: a missed "bring it back" can't keep it
+        silent for long."""
+        with self._lock:
+            self._watchdog = None
+            if not self._saved:
+                return
+            stuck = time.time() - self._down_at >= _MAX_DOWN_S
+        if stuck and not self._answering():
+            log.info("Music was down with nothing happening; bringing it back")
+            self.restore()
+            return
+        with self._lock:
+            if self._saved:
+                self._start_watchdog()
+
     def restore(self) -> None:
         with self._lock:
             self._cancel_timer()
+            if self._watchdog is not None:
+                self._watchdog.cancel()
+                self._watchdog = None
+            self._release_at = 0.0
             saved, self._saved = self._saved, {}
         if saved:
             self._set(saved)
