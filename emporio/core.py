@@ -137,7 +137,7 @@ class Emporio:
             on_speech_begin=self._warm_brain,
             on_name_only=self._name_only,
             music_on=self.ducker.music_on,
-            on_wake=self.ducker.duck_soon,
+            on_wake=self._woken,
         )
         self.ears.start()
         self.ears.ready.wait(timeout=600)
@@ -305,8 +305,18 @@ class Emporio:
             google.note_user_turn()  # lets a waiting email be sent once you say so
         self._jobs.put((kind, text, language, audio))
 
+    def _woken(self) -> None:
+        """His name was heard over the music: turn it down, and tell the screen."""
+        self.ducker.duck_soon()
+        self._called()
+
+    def _called(self) -> None:
+        """You called him: the screen leaves the Music screensaver (unless it's pinned)."""
+        self.broadcast({"type": "called"})
+
     def _on_heard(self, text: str, addressed: bool, language: str | None = None, audio: Any = None) -> None:
         if addressed:
+            self._called()
             self.submit(text, language=language, audio=audio)
         else:
             self.ducker.release()  # not for him after all
@@ -322,6 +332,7 @@ class Emporio:
 
         if settings.ack_sound:
             chime()
+        self._called()
         self.ducker.duck_soon()
         # No question after all: the music comes back when the listening window ends.
         from .ears import _NAME_WAIT_S

@@ -43,6 +43,7 @@
     set_theme: (a) => `Theme · ${a.theme}`,
     lyrics: (a) => ({ lyrics: "Lyrics on", both: "Cover and lyrics", cover: "Lyrics off" }[a.view] || "Lyrics"),
     concentrate_mode: () => "Lock-in mode · Lock In",
+    music_saver: () => "Music screensaver",
     close_panel: () => "Closing the page",
   };
 
@@ -358,6 +359,13 @@
           break;
         case "music_view":
           if (window.Music) window.Music.setView(msg.view);
+          break;
+        case "music_saver":
+          // After the theme switch has settled.
+          if (window.Music) setTimeout(() => window.Music.setSaver(!!msg.on), 60);
+          break;
+        case "called":
+          if (window.Music) window.Music.called();
           break;
       }
     };

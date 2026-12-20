@@ -1,8 +1,11 @@
 /* Music theme: whatever is playing on Spotify becomes the theme.
  *
- * - Three layouts, picked with the buttons on the left: the cover as a record
- *   around the orb, the cover filling the whole background, or the cover as a
- *   floating card with the orb glowing under it.
+ * - Two layouts, picked with the buttons on the left: the cover as a record
+ *   around the orb, or the cover as a floating card with the orb glowing under it.
+ * - Screensaver (the big button under them): everything else goes away and it's
+ *   just the song: a big cover and its name on the left, the orb in the middle,
+ *   the player on the right. Saying "Emporio" brings the normal screen back,
+ *   unless the pin in the corner is on: then he answers and the screensaver stays.
  * - Lyrics (button in the player bar): off → lyrics only → cover + lyrics.
  * - The player bar skips, pauses and jumps to any moment of the song.
  * - Colors: soft clouds made from the cover, and the orb, buttons and cards take
@@ -17,7 +20,9 @@
   const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html) n.innerHTML = html; return n; };
   const ICON = {
     vinyl: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2" opacity=".45"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>',
-    full: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15.5l5-4.5 4 3.5 3-2.5 6 5" /><circle cx="15.5" cy="8.5" r="1.5" fill="currentColor"/></svg>',
+    saver: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2.6"/><rect x="5.2" y="6.7" width="6.6" height="7.6" rx="1.2" fill="currentColor" stroke="none" opacity=".55"/><path d="M14.5 9h4M14.5 12h2.8M8.5 20.5h7"/></svg>',
+    pin: '<svg viewBox="0 0 24 24"><path d="M9.5 3.5h5l-.8 5.2 3.3 3.3v1.5H7v-1.5l3.3-3.3z"/><path d="M12 13.5v7"/></svg>',
+    close: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
     card: '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="12" rx="2.5"/><circle cx="12" cy="19" r="2.4" fill="currentColor" stroke="none"/></svg>',
     prev: '<svg viewBox="0 0 24 24"><path d="M6 5v14" /><path d="M19 5.5v13a.6.6 0 0 1-.9.5L8.6 12.5a.6.6 0 0 1 0-1l9.5-6.5a.6.6 0 0 1 .9.5z" fill="currentColor"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="M18 5v14" /><path d="M5 5.5v13a.6.6 0 0 0 .9.5l9.5-6.5a.6.6 0 0 0 0-1L5.9 5a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>',
@@ -28,13 +33,8 @@
 
   // ----- elements -----
   const bg = el("canvas"); bg.id = "musicBg"; bg.setAttribute("aria-hidden", "true");
-  const artBg = el("div", "music-art-bg"); artBg.setAttribute("aria-hidden", "true");
-  const artA = el("img"), artB = el("img");
-  artA.alt = artB.alt = "";
-  artBg.append(artA, artB);
   const scrim = el("div", "music-scrim");
   document.body.prepend(scrim);
-  document.body.prepend(artBg);
   document.body.prepend(bg);
 
   const head = el("div", "music-head",
@@ -46,14 +46,20 @@
   layouts.setAttribute("role", "radiogroup");
   layouts.setAttribute("aria-label", "Music layout");
   layouts.appendChild(el("span", "ml-pill"));
-  const LAYOUTS = [["vinyl", "Vinyl"], ["full", "Full cover"], ["card", "Cover card"]];
+  const LAYOUTS = [["vinyl", "Vinyl"], ["card", "Cover card"]];
   for (const [id, name] of LAYOUTS) {
     const b = el("button", "ml-btn", ICON[id] + `<span class="ml-tip">${name}</span>`);
     b.type = "button"; b.dataset.layout = id;
     b.setAttribute("role", "radio"); b.setAttribute("aria-label", name);
     layouts.appendChild(b);
   }
-  center.appendChild(layouts);
+  // The screensaver button: on its own under the layouts, and bigger.
+  const saverBtn = el("button", "ms-btn", ICON.saver + '<span class="ml-tip">Screensaver</span>');
+  saverBtn.type = "button";
+  saverBtn.setAttribute("aria-label", "Screensaver");
+  const rail = el("div", "music-rail");
+  rail.append(layouts, saverBtn);
+  center.appendChild(rail);
 
   const disc = el("div", "music-disc");
   const discImg = el("img"); discImg.alt = "";
@@ -81,21 +87,47 @@
   center.appendChild(player);
   const $p = (s) => player.querySelector(s);
 
+  // ----- screensaver: cover on the left, orb in the middle, player on the right -----
+  const layoutEl = document.querySelector(".layout");
+  const svLeft = el("div", "saver-left",
+    '<div class="sv-art"><img class="sv-glow" alt=""><img class="sv-img" alt=""></div>' +
+    '<div class="sv-info"><div class="m-now"><span class="m-bars"><i></i><i></i><i></i></span><span class="sv-src">Now playing</span></div>' +
+    '<div class="sv-title"></div><div class="sv-artist"></div></div>');
+  const svRight = el("div", "saver-right",
+    '<div class="sv-clock"><div class="sv-time"></div><div class="sv-date"></div></div>' +
+    '<div class="sv-player">' +
+    '<div class="sv-seekrow"><span class="mp-time mp-cur">0:00</span>' +
+    '<div class="mp-seek" role="slider" tabindex="0" aria-label="Song position"><div class="mp-rail"><b class="mp-fill"></b></div><i class="mp-thumb"></i><span class="mp-hover"></span></div>' +
+    '<span class="mp-time mp-dur">0:00</span></div>' +
+    '<div class="sv-btns">' +
+    `<button class="mp-btn sv-btn" data-act="previous" type="button" aria-label="Previous song" title="Previous">${ICON.prev}</button>` +
+    `<button class="mp-btn mp-play sv-play" data-act="play_pause" type="button" aria-label="Play or pause" title="Play / pause">${ICON.pause}</button>` +
+    `<button class="mp-btn sv-btn" data-act="next" type="button" aria-label="Next song" title="Next">${ICON.next}</button>` +
+    '</div></div>');
+  const svCorner = el("div", "saver-corner",
+    `<button class="sv-pin" type="button" aria-pressed="false" aria-label="Keep the screensaver when you talk to Emporio">${ICON.pin}<span class="sv-tip">Stay here when I talk</span></button>` +
+    `<button class="sv-exit" type="button" aria-label="Leave the screensaver">${ICON.close}<span class="sv-tip">Leave</span></button>`);
+  layoutEl.append(svLeft, svRight);
+  document.body.appendChild(svCorner);
+  const svImg = svLeft.querySelector(".sv-img"), svGlow = svLeft.querySelector(".sv-glow");
+  const svPin = svCorner.querySelector(".sv-pin");
+
   let sender = null;
   const send = (obj) => { if (sender) sender(obj); };
 
   // ----- layout and lyrics view -----
-  let layout = "full";
+  let layout = "vinyl";
   let view = "cover";
   try {
-    layout = localStorage.getItem("emporio-music-layout") || "full";
+    layout = localStorage.getItem("emporio-music-layout") || "vinyl";
     view = localStorage.getItem("emporio-music-view") || "cover";
   } catch (_) {}
+  if (!LAYOUTS.some(([id]) => id === layout)) layout = "vinyl"; // "Full cover" is gone
 
   function setLayout(l) {
     if (!LAYOUTS.some(([id]) => id === l)) return;
     layout = l;
-    root.dataset.mlayout = l;
+    if (!saver) root.dataset.mlayout = l;
     layouts.querySelectorAll(".ml-btn").forEach((b, i) => {
       const on = b.dataset.layout === l;
       b.classList.toggle("on", on);
@@ -112,7 +144,7 @@
   function setView(v) {
     if (!VIEWS.includes(v)) return;
     view = v;
-    root.dataset.mview = v;
+    if (!saver) root.dataset.mview = v;
     $p(".mp-lbl").textContent = VIEW_LABEL[v];
     $p(".mp-lyrics").classList.toggle("on", v !== "cover");
     try { localStorage.setItem("emporio-music-view", v); } catch (_) {}
@@ -239,20 +271,10 @@
   }
 
   // ----- covers: soft crossfades when the song changes -----
-  let artFront = artA;
   function showArt(src) {
-    const back = artFront === artA ? artB : artA;
-    if (!src) {
-      for (const i of [artA, artB, discImg, cardImg, cardGlow]) i.removeAttribute("src");
-      artBg.classList.remove("has-art");
-      return;
-    }
-    back.src = src;
-    back.classList.add("front");
-    artFront.classList.remove("front");
-    artFront = back;
-    artBg.classList.add("has-art");
-    for (const i of [discImg, cardImg, cardGlow]) swapImg(i, src);
+    const imgs = [discImg, cardImg, cardGlow, svImg, svGlow];
+    if (!src) { for (const i of imgs) i.removeAttribute("src"); return; }
+    for (const i of imgs) swapImg(i, src);
   }
   function swapImg(img, src) {
     if (!img.getAttribute("src") || reduced || !img.animate) { img.src = src; return; }
@@ -277,8 +299,10 @@
   }
   function setPlaying(on) {
     root.dataset.mplaying = on ? "1" : "0";
-    $p(".mp-play").innerHTML = on ? ICON.pause : ICON.play;
-    head.querySelector(".m-src").textContent = track ? (on ? "Now playing" : "Paused") : "Spotify";
+    for (const b of document.querySelectorAll(".mp-play")) b.innerHTML = on ? ICON.pause : ICON.play;
+    const src = track ? (on ? "Now playing" : "Paused") : "Spotify";
+    head.querySelector(".m-src").textContent = src;
+    svLeft.querySelector(".sv-src").textContent = src;
   }
 
   function setText(node, text) {
@@ -299,6 +323,9 @@
     posAt = performance.now();
     setText(head.querySelector(".m-title"), t ? t.title : "Nothing playing");
     setText(head.querySelector(".m-artist"), t ? t.artist : "Play something on Spotify");
+    setText(svLeft.querySelector(".sv-title"), t ? t.title : "Nothing playing");
+    setText(svLeft.querySelector(".sv-artist"), t ? t.artist : "Play something on Spotify");
+    svRight.classList.toggle("idle", !t);
     setPlaying(!!(t && t.playing));
     player.classList.toggle("idle", !t);
     if (!changed) return;
@@ -318,7 +345,7 @@
   }
 
   // ----- player bar -----
-  player.addEventListener("click", (e) => {
+  function onPlayerClick(e) {
     const b = e.target.closest(".mp-btn");
     if (!b || !track) return;
     const act = b.dataset.act;
@@ -334,46 +361,56 @@
       return;
     }
     send({ type: "music_control", action: act });
-  });
+  }
+  player.addEventListener("click", onPlayerClick);
+  svRight.addEventListener("click", onPlayerClick);
 
-  const seekEl = $p(".mp-seek");
-  function seekAt(clientX) {
-    const r = seekEl.getBoundingClientRect();
+  // Both seek bars (the player bar's and the screensaver's) work the same way.
+  let seekEl = null; // the one being dragged
+  function seekAt(bar, clientX) {
+    const r = bar.getBoundingClientRect();
     const k = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
     return k * (track ? track.duration_ms || 0 : 0);
   }
-  seekEl.addEventListener("pointerdown", (e) => {
-    if (!track || !track.duration_ms) return;
-    seekEl.setPointerCapture(e.pointerId);
-    seeking = seekAt(e.clientX);
-    seekEl.classList.add("drag");
-  });
-  seekEl.addEventListener("pointermove", (e) => {
-    if (!track || !track.duration_ms) return;
-    const r = seekEl.getBoundingClientRect();
-    const hover = $p(".mp-hover");
-    hover.textContent = fmt(seekAt(e.clientX));
-    hover.style.left = `${Math.min(r.width, Math.max(0, e.clientX - r.left))}px`;
-    if (seeking != null) seeking = seekAt(e.clientX);
-  });
-  function endSeek() {
-    if (seeking == null) return;
-    posMs = seeking; posAt = performance.now();
-    send({ type: "music_control", action: "seek", position_ms: Math.round(seeking) });
-    seeking = null;
-    seekEl.classList.remove("drag");
-    lastLine = -2;
+  function bindSeek(bar) {
+    bar.addEventListener("pointerdown", (e) => {
+      if (!track || !track.duration_ms) return;
+      bar.setPointerCapture(e.pointerId);
+      seekEl = bar;
+      seeking = seekAt(bar, e.clientX);
+      bar.classList.add("drag");
+    });
+    bar.addEventListener("pointermove", (e) => {
+      if (!track || !track.duration_ms) return;
+      const r = bar.getBoundingClientRect();
+      const hover = bar.querySelector(".mp-hover");
+      hover.textContent = fmt(seekAt(bar, e.clientX));
+      hover.style.left = `${Math.min(r.width, Math.max(0, e.clientX - r.left))}px`;
+      if (seeking != null && seekEl === bar) seeking = seekAt(bar, e.clientX);
+    });
+    bar.addEventListener("pointerup", () => {
+      if (seeking == null) return;
+      posMs = seeking; posAt = performance.now();
+      send({ type: "music_control", action: "seek", position_ms: Math.round(seeking) });
+      seeking = null;
+      bar.classList.remove("drag");
+      lastLine = -2;
+    });
+    bar.addEventListener("pointercancel", () => { seeking = null; bar.classList.remove("drag"); });
+    bar.addEventListener("keydown", (e) => {
+      if (!track || !track.duration_ms) return;
+      const step = e.key === "ArrowRight" ? 5000 : e.key === "ArrowLeft" ? -5000 : 0;
+      if (!step) return;
+      e.preventDefault(); e.stopPropagation();
+      posMs = Math.min(track.duration_ms, Math.max(0, position() + step)); posAt = performance.now();
+      send({ type: "music_control", action: "seek", position_ms: Math.round(posMs) });
+    });
   }
-  seekEl.addEventListener("pointerup", endSeek);
-  seekEl.addEventListener("pointercancel", () => { seeking = null; seekEl.classList.remove("drag"); });
-  seekEl.addEventListener("keydown", (e) => {
-    if (!track || !track.duration_ms) return;
-    const step = e.key === "ArrowRight" ? 5000 : e.key === "ArrowLeft" ? -5000 : 0;
-    if (!step) return;
-    e.preventDefault(); e.stopPropagation();
-    posMs = Math.min(track.duration_ms, Math.max(0, position() + step)); posAt = performance.now();
-    send({ type: "music_control", action: "seek", position_ms: Math.round(posMs) });
-  });
+  const bars = [player, svRight].map((box) => ({
+    seek: box.querySelector(".mp-seek"), cur: box.querySelector(".mp-cur"), dur: box.querySelector(".mp-dur"),
+    fill: box.querySelector(".mp-fill"), thumb: box.querySelector(".mp-thumb"),
+  }));
+  for (const b of bars) bindSeek(b.seek);
 
   // ----- lyrics: a scrolling column, the line being sung in the middle -----
   function setLyrics(l) { lyrics = l; buildLyrics(); }
@@ -439,6 +476,77 @@
   }
   addEventListener("resize", () => centerLyrics(true));
 
+  // ----- screensaver -----
+  let saver = false, saverTimer = 0;
+  let pinned = false;
+  try { pinned = localStorage.getItem("emporio-music-pin") === "1"; } catch (_) {}
+  const STEP_MS = reduced ? 0 : 420; // the normal screen leaving, then the screensaver arriving
+
+  function tickClock() {
+    const now = new Date();
+    const t = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    const d = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+    const ti = svRight.querySelector(".sv-time"), da = svRight.querySelector(".sv-date");
+    if (ti.textContent !== t) ti.textContent = t;
+    if (da.textContent !== d) da.textContent = d;
+  }
+
+  function setPinned(on) {
+    pinned = on;
+    svPin.classList.toggle("on", on);
+    svPin.setAttribute("aria-pressed", String(on));
+    svPin.querySelector(".sv-tip").textContent = on ? "Staying here when I talk" : "Stay here when I talk";
+    try { localStorage.setItem("emporio-music-pin", on ? "1" : "0"); } catch (_) {}
+  }
+  svPin.addEventListener("click", () => setPinned(!pinned));
+
+  // In: the normal screen fades out, then the screensaver slides in.
+  // The middle keeps the look you came from: the record if it was Vinyl, just the orb otherwise.
+  function enterSaver() {
+    if (saver || !active) return;
+    saver = true;
+    clearTimeout(saverTimer);
+    root.classList.remove("msaver-back");
+    root.classList.add("msaver-out");
+    saverTimer = setTimeout(() => {
+      root.classList.remove("msaver-out");
+      root.dataset.mlayout = layout === "vinyl" ? "vinyl" : "none";
+      root.dataset.mview = "cover";
+      root.dataset.msaver = "1";
+      tickClock();
+    }, STEP_MS);
+  }
+  // Out: the screensaver fades, then the normal Music screen comes back as it was.
+  function exitSaver() {
+    if (!saver) return;
+    saver = false;
+    clearTimeout(saverTimer);
+    if (!root.dataset.msaver) { // still on the way in
+      root.classList.remove("msaver-out");
+      return;
+    }
+    root.classList.add("msaver-leaving");
+    saverTimer = setTimeout(() => {
+      root.classList.remove("msaver-leaving");
+      delete root.dataset.msaver;
+      root.dataset.mlayout = layout;
+      root.dataset.mview = view;
+      root.classList.add("msaver-back");
+      requestAnimationFrame(() => centerLyrics(true));
+      saverTimer = setTimeout(() => root.classList.remove("msaver-back"), 900);
+    }, STEP_MS);
+  }
+  function resetSaver() {
+    saver = false;
+    clearTimeout(saverTimer);
+    root.classList.remove("msaver-out", "msaver-leaving", "msaver-back");
+    delete root.dataset.msaver;
+  }
+  saverBtn.addEventListener("click", enterSaver);
+  svCorner.querySelector(".sv-exit").addEventListener("click", exitSaver);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && saver) exitSaver(); });
+  setPinned(pinned);
+
   // ----- loop -----
   let active = false, raf = 0, lastDraw = 0;
   function frame(now) {
@@ -460,12 +568,15 @@
     if (track) {
       const p = seeking != null ? seeking : position();
       const pct = track.duration_ms ? (p / track.duration_ms) * 100 : 0;
-      $p(".mp-cur").textContent = fmt(p);
-      $p(".mp-dur").textContent = fmt(track.duration_ms || 0);
-      $p(".mp-fill").style.width = `${pct}%`;
-      $p(".mp-thumb").style.left = `${pct}%`;
-      seekEl.setAttribute("aria-valuenow", String(Math.round(p / 1000)));
+      for (const b of bars) {
+        b.cur.textContent = fmt(p);
+        b.dur.textContent = fmt(track.duration_ms || 0);
+        b.fill.style.width = `${pct}%`;
+        b.thumb.style.left = `${pct}%`;
+        b.seek.setAttribute("aria-valuenow", String(Math.round(p / 1000)));
+      }
     }
+    if (saver) tickClock();
     centerLyrics(false);
   }
 
@@ -478,8 +589,13 @@
       active = on;
       cancelAnimationFrame(raf);
       if (on) { applyVars(shown); setLayout(layout); setView(view); raf = requestAnimationFrame(frame); }
-      else { clearVars(); if (window.Orb) window.Orb.refreshPalette(); }
+      else { resetSaver(); setLayout(layout); setView(view); clearVars(); if (window.Orb) window.Orb.refreshPalette(); }
     },
+    // You said "Emporio": back to the normal screen, unless the pin keeps the screensaver.
+    called() { if (saver && !pinned) exitSaver(); },
+    setSaver(on) { if (on) enterSaver(); else exitSaver(); },
+    get saver() { return saver; },
+    setPinned,
     update(msg) {
       if ("track" in msg) setTrack(msg.track);
       if ("lyrics" in msg) setLyrics(msg.lyrics);
