@@ -192,3 +192,35 @@ def test_ui_control_message_runs_and_refreshes(monkeypatch):
     monkeypatch.setattr(music, "control", lambda a, p, playing: False)
     e._music_control({"action": "next"})
     assert sent and sent[-1]["type"] == "notice"
+
+
+@pytest.mark.parametrize("said", [
+    "Emporio, screensaver", "Emporio, put the screensaver on", "Emporio screen saver mode",
+    "Emporio, pon el salvapantallas", "Emporio, modo reposo",
+])
+def test_screensaver_by_voice(said, monkeypatch):
+    sent = []
+    monkeypatch.setattr(bus, "emit", sent.append)
+    found = quick.match(said)
+    assert found and found.tool == "music_saver"
+    found.run()
+    assert sent == [{"type": "theme", "theme": "music"}, {"type": "music_saver", "on": True}]
+
+
+def test_calling_him_tells_the_screen(monkeypatch):
+    """Saying his name sends 'called', so the screensaver can step aside."""
+    app = core.Emporio.__new__(core.Emporio)
+    sent, asked = [], []
+    app.broadcast = sent.append
+    app.submit = lambda text, **kw: asked.append(text)
+
+    class Ducker:
+        def duck_soon(self): pass
+        def release(self, after=0): pass
+
+    app.ducker = Ducker()
+    app._woken()
+    app._on_heard("what time is it", True)
+    app._on_heard("just the song", False)
+    assert sent == [{"type": "called"}, {"type": "called"}]
+    assert asked == ["what time is it"]

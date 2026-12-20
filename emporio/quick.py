@@ -202,6 +202,28 @@ def _lyrics(cmd: str) -> Quick | None:
     return Quick("lyrics", {"view": view}, en, es, run=run)
 
 
+# ------------------------------------------------------------- screensaver
+
+_SAVER = (r"(?:(?:put |turn on |start |open |go to |pon |ponme |activa |abre )(?:the |el |la )?)?"
+          r"(?:screen ?saver|salvapantallas|protector de pantalla)(?: mode| modo)?(?: on)?"
+          r"|(?:modo )(?:screen ?saver|salvapantallas|reposo)")
+
+
+def _saver(cmd: str) -> Quick | None:
+    """'screensaver', 'put the screensaver on', 'pon el salvapantallas': the Music theme's screensaver."""
+    if not re.fullmatch(_SAVER, cmd):
+        return None
+
+    def run() -> str:
+        from . import bus
+
+        bus.emit({"type": "theme", "theme": "music"})
+        bus.emit({"type": "music_saver", "on": True})
+        return "Music screensaver on."
+
+    return Quick("music_saver", {}, "Screensaver on.", "Salvapantallas puesto.", run=run)
+
+
 # ------------------------------------------------------------------- apps
 
 _NOT_APPS = {"music", "musica", "song", "cancion", "it", "that", "this", "eso", "esto",
@@ -434,7 +456,7 @@ def match(text: str) -> Quick | None:
     cmd = _strip(text)
     if not cmd or len(cmd.split()) > 7:
         return None
-    for finder in (_window, _focus, _google, _check_classroom, _gmail, _media, _music, _theme, _lyrics, _song, _apps):
+    for finder in (_window, _focus, _google, _check_classroom, _gmail, _media, _music, _theme, _lyrics, _saver, _song, _apps):
         try:
             found = finder(cmd)
         except Exception:
