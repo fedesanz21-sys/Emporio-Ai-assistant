@@ -269,3 +269,70 @@ def lyrics(track: dict[str, Any]) -> dict[str, Any]:
         return found  # not cached: try again next time
     _lyrics_cache[key] = found
     return found
+
+
+# ------------------------------------------------------------------- controls
+
+_ACTIONS = {"play_pause", "next", "previous", "seek"}
+
+
+def _mac_control(action: str, position_ms: int) -> bool:
+    from . import mac_control as mc
+
+    if not mc.is_running("Spotify"):
+        return False
+    command = {
+        "play_pause": "playpause",
+        "next": "next track",
+        "previous": "previous track",
+        "seek": f"set player position to {max(0, position_ms) / 1000:.2f}",
+    }[action]
+    mc.osascript(f'tell application "Spotify" to {command}', timeout=5)
+    return True
+
+
+def _web_control(action: str, position_ms: int, playing: bool) -> bool:
+    from . import spotify
+
+    if not spotify.configured():
+        return False
+    if action == "seek":
+        resp = spotify._call("PUT", "/me/player/seek", params={"position_ms": max(0, position_ms)})
+    elif action == "play_pause":
+        resp = spotify._call("PUT", "/me/player/pause" if playing else "/me/player/play")
+    else:
+        resp = spotify._call("POST", f"/me/player/{action}")
+    return resp.status_code in (200, 202, 204)  # 403: needs Premium
+
+
+def _windows_control(action: str, position_ms: int) -> bool:
+    from . import pc_control as pc
+
+    if not pc.IS_WINDOWS:
+        return False
+    if action != "seek":
+        pc.media(action)
+        return True
+    for s in pc._sessions():
+        if "spotify" in (s.source_app_user_model_id or "").lower():
+            # Windows counts in steps of 100 nanoseconds.
+            pc._run_async(s.try_change_playback_position_async(max(0, position_ms) * 10_000))
+            return True
+    return False
+
+
+def control(action: str, position_ms: int = 0, playing: bool = True) -> bool:
+    """Previous / play-pause / next / jump to a moment, from the Music theme's buttons."""
+    if action not in _ACTIONS:
+        return False
+    tries = [lambda: _mac_control(action, position_ms)] if IS_MAC else []
+    tries += [lambda: _web_control(action, position_ms, playing)]
+    if not IS_MAC:
+        tries += [lambda: _windows_control(action, position_ms)]
+    for attempt in tries:
+        try:
+            if attempt():
+                return True
+        except Exception as exc:
+            log.info("Music %s failed one way (%s), trying the next", action, exc)
+    return False

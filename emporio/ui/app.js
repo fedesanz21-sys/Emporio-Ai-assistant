@@ -372,6 +372,7 @@
   function send(obj) {
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(obj));
   }
+  if (window.Music) window.Music.setSender(send);
 
   // ---------- controls ----------
   $("composer").addEventListener("submit", (e) => {
