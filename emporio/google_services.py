@@ -453,10 +453,20 @@ def _use_mail_instead(api_call, mail_call):
 
 
 def homework(days_ahead: int = 7, include_overdue: bool = True) -> dict[str, Any]:
-    return _use_mail_instead(
+    from . import classroom_browser
+
+    source = settings.classroom_source
+    # Signed in to Classroom in Emporio's Chrome ("check my Classroom"): read it there.
+    if source == "browser" or (source == "auto" and classroom_browser.has_signed_in()):
+        return classroom_browser.homework(days_ahead)
+    result = _use_mail_instead(
         lambda: _homework_api(days_ahead, include_overdue),
         lambda: _homework_from_mail(days_ahead),
     )
+    if not result.get("courses") and not result.get("due_soon"):
+        result["hint"] = ("Classroom isn't readable here yet. Tell the user to say "
+                          "'Emporio, check my Classroom' to read it through Chrome.")
+    return result
 
 
 def _homework_api(days_ahead: int = 7, include_overdue: bool = True) -> dict[str, Any]:

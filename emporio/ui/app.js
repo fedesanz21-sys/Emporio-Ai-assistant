@@ -26,6 +26,7 @@
     check_email: () => "Checking Gmail",
     read_email: () => "Reading an email",
     check_homework: () => "Checking Classroom",
+    check_classroom: () => "Reading Classroom",
     remember: (a) => (a.forget ? "Forgetting a note" : "Saving to memory"),
     close_app: (a) => `Closing ${a.name}`,
     pc_status: () => "Checking the PC",
@@ -173,9 +174,10 @@
       return;
     }
     if (!w.google) {
-      const msg = `Google isn’t connected yet. Run connect_google.${SCRIPT_EXT} once.`;
+      const msg = `Google isn’t connected yet. Say “Emporio, connect my Gmail”.`;
       mailBody.appendChild(el("div", "placeholder", msg));
-      hwBody.appendChild(el("div", "placeholder", msg));
+      renderHomework(w.homework, hwBody);
+      requestAnimationFrame(fitRows);
       return;
     }
 
@@ -196,27 +198,37 @@
       mailBody.appendChild(el("div", "placeholder", "Couldn’t load Gmail right now."));
     }
 
-    if (w.homework && !w.homework.error) {
-      const h = w.homework;
-      const n = el("div", "big-number", String(h.due_soon + h.overdue));
-      n.appendChild(el("small", null, h.overdue ? `to do · ${h.overdue} overdue` : "due this week"));
-      hwBody.appendChild(n);
-      const rows = el("div", "rows");
-      for (const i of h.items) {
-        const r = el("div", "row" + (i.overdue ? " overdue" : ""));
-        r.appendChild(el("div", "a", i.title));
-        const b = el("div", "b");
-        b.appendChild(el("span", "due", relativeDue(i.due)));
-        b.appendChild(document.createTextNode(` · ${i.course}`));
-        r.appendChild(b);
-        rows.appendChild(r);
-      }
-      if (!h.items.length) rows.appendChild(el("div", "placeholder", "Nothing due this week. You’re clear."));
-      hwBody.appendChild(rows);
-    } else {
-      hwBody.appendChild(el("div", "placeholder", "Couldn’t load Classroom right now."));
-    }
+    renderHomework(w.homework, hwBody);
     requestAnimationFrame(fitRows);
+  }
+
+  // The Classroom card: each task with its class, due time and a click to open it.
+  function renderHomework(h, hwBody) {
+    if (h && h.updated) $("hwMeta").textContent = `Updated ${h.updated}`;
+    if (!h || h.error) {
+      const msg = h && h.needs_sign_in
+        ? "Sign in to Classroom in the Chrome window, then say “Emporio, check my Classroom”."
+        : "Say “Emporio, check my Classroom” and I’ll read it for you.";
+      hwBody.appendChild(el("div", "placeholder", msg));
+      return;
+    }
+    const n = el("div", "big-number", String(h.due_soon + h.overdue));
+    n.appendChild(el("small", null, h.overdue ? `to do · ${h.overdue} overdue` : "to do"));
+    hwBody.appendChild(n);
+    const rows = el("div", "rows");
+    for (const i of h.items) {
+      const r = el("div", "row" + (i.overdue ? " overdue" : "") + (i.link ? " link" : ""));
+      r.appendChild(el("div", "a", i.title));
+      const b = el("div", "b");
+      b.appendChild(el("span", "due", i.due ? relativeDue(i.due) : (i.due_text || "No due date")));
+      if (i.course) b.appendChild(document.createTextNode(` · ${i.course}`));
+      r.appendChild(b);
+      if (i.description) r.title = i.description;
+      if (i.link) r.addEventListener("click", () => send({ type: "open_link", url: i.link }));
+      rows.appendChild(r);
+    }
+    if (!h.items.length) rows.appendChild(el("div", "placeholder", "Nothing to do. You’re clear."));
+    hwBody.appendChild(rows);
   }
 
   // Show only whole rows that fit in a card; never a half-cut line.

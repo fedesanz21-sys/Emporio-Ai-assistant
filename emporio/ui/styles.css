@@ -196,6 +196,9 @@ html, body {
 .row .a { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .b { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .due { color: var(--gold); }
+.row.link { cursor: pointer; border-radius: 6px; transition: background .15s; }
+.row.link:hover { background: rgba(255, 255, 255, 0.06); }
+.row.link:hover .a { color: var(--gold); }
 .row.overdue .due { color: var(--danger); }
 
 /* ---------- center ---------- */

@@ -344,12 +344,33 @@ def _google(cmd: str) -> Quick | None:
     return quick
 
 
+# "Emporio, check my Classroom" / "Emporio, Classroom": read it in Chrome, fill the card.
+_CHECK_CLASSROOM = (
+    r"(?:(?:check|read|look at|look in|update|refresh|go through|scan|get|show me|"
+    r"mira|revisa|comprueba|chequea|actualiza|lee|echa un vistazo a)"
+    r"(?: (?:my|mi|el|la|on|en))?(?: google)? classroom|"
+    r"(?:my |mi |google )?classroom|"
+    r"what(?:'s| is) (?:on|in) (?:my )?classroom|anything (?:on|in) (?:my )?classroom|"
+    r"(?:que|qué) hay (?:en|de) (?:mi )?classroom|"
+    r"(?:check|mira|revisa) (?:my |mis )?(?:classroom )?(?:tasks|tareas|to ?do))"
+)
+
+
+def _check_classroom(cmd: str) -> Quick | None:
+    if not re.fullmatch(_CHECK_CLASSROOM, cmd):
+        return None
+    from . import classroom_browser as cb
+
+    return Quick("check_classroom", {}, "Checking Classroom.", "Miro Classroom.",
+                 run=cb.check_and_report, background=True)
+
+
 def match(text: str) -> Quick | None:
     """The instant command in what was said, or None to let the AI handle it."""
     cmd = _strip(text)
     if not cmd or len(cmd.split()) > 7:
         return None
-    for finder in (_window, _focus, _google, _media, _music, _theme, _song, _apps):
+    for finder in (_window, _focus, _google, _check_classroom, _media, _music, _theme, _song, _apps):
         try:
             found = finder(cmd)
         except Exception:
@@ -369,6 +390,7 @@ def common_lines() -> list[str]:
     from . import focus
 
     lines += [focus.REPLY_EN, focus.REPLY_ES]
+    lines += ["Checking Classroom.", "Miro Classroom."]
     lines += ["I'm back.", "Aquí estoy.", "Back on.", "Seguimos.", "Music coming up.", "Marchando la música.",
               "No hay nada sonando ahora mismo."]
     return lines

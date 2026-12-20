@@ -194,6 +194,9 @@ class Emporio:
             return
         if payload.get("type") == "panel":
             self.panel = payload if payload.get("panel") else None
+        if payload.get("type") == "classroom_checked":
+            self._classroom_checked(payload)
+            return
         if payload.get("type") == "google_connected":
             self._refresh_now.set()
             if payload.get("school"):
@@ -429,14 +432,21 @@ class Emporio:
             time.sleep(_WEATHER_REFRESH_S)
 
     def refresh_widgets(self) -> None:
-        if not google.is_connected():
-            self.health["google"] = False
-            self.widgets = {"google": False}
-            self.broadcast({"type": "widgets", "widgets": self.widgets})
-            return
-        self.health["google"] = True
-        widgets: dict[str, Any] = {"google": True, "updated": datetime.now().strftime("%H:%M")}
+        from . import classroom_browser
+
+        connected = google.is_connected()
+        self.health["google"] = connected
+        widgets: dict[str, Any] = {"google": connected, "updated": datetime.now().strftime("%H:%M")}
         alerts: list[str] = []
+        if not connected:
+            # Classroom read through Chrome works without the Google sign-in.
+            if classroom_browser.has_signed_in():
+                alerts += self._homework_widget(widgets)
+            self.widgets = widgets
+            self.broadcast({"type": "widgets", "widgets": widgets})
+            for line in alerts:
+                self._alert(line)
+            return
         try:
             mail = google.list_emails("is:unread in:inbox", 4)
             widgets["mail"] = {
@@ -453,31 +463,39 @@ class Emporio:
         except Exception as exc:
             log.warning("Mail widget failed: %s", exc)
             widgets["mail"] = {"error": str(exc)}
-        try:
-            hw = google.homework(7)
-            items = hw["overdue"] + hw["due_soon"]
-            widgets["homework"] = {
-                "overdue": len(hw["overdue"]),
-                "due_soon": len(hw["due_soon"]),
-                "items": [
-                    {
-                        "course": i["course"],
-                        "title": i["title"],
-                        "due": i["due_iso"],
-                        "overdue": i in hw["overdue"],
-                    }
-                    for i in items[:5]
-                ],
-            }
-            if settings.announce_homework:
-                alerts += self._new_alerts("homework", hw["due_soon"], self._homework_alert)
-        except Exception as exc:
-            log.warning("Homework widget failed: %s", exc)
-            widgets["homework"] = {"error": str(exc)}
+        alerts += self._homework_widget(widgets)
         self.widgets = widgets
         self.broadcast({"type": "widgets", "widgets": widgets})
         for line in alerts:
             self._alert(line)
+
+    def _homework_widget(self, widgets: dict[str, Any], hw: dict[str, Any] | None = None) -> list[str]:
+        """Fill the Classroom card. Returns lines to say about new homework."""
+        try:
+            hw = hw or google.homework(7)
+        except Exception as exc:
+            log.warning("Homework widget failed: %s", exc)
+            widgets["homework"] = {"error": str(exc),
+                                   "needs_sign_in": "sign in" in str(exc).lower()}
+            return []
+        widgets["homework"] = homework_card(hw)
+        if settings.announce_homework:
+            return self._new_alerts("homework", hw["due_soon"], self._homework_alert)
+        return []
+
+    def _classroom_checked(self, payload: dict[str, Any]) -> None:
+        """'Check my Classroom' finished reading it in Chrome."""
+        hw = payload.get("homework")
+        if hw:
+            widgets = dict(self.widgets or {})
+            widgets.setdefault("google", google.is_connected())
+            widgets["homework"] = homework_card(hw)
+            # Already said in the summary: don't announce these again as "new".
+            self._new_alerts("homework", hw.get("due_soon", []), lambda new: "")
+            self.widgets = widgets
+            self.broadcast({"type": "widgets", "widgets": widgets})
+        if payload.get("text"):
+            self._alert(payload["text"])
 
     # -------------------------------------------------------------- alerts
 
@@ -572,6 +590,14 @@ class Emporio:
             self.set_theme(str(msg.get("theme", "")))
         elif kind == "panel_closed":
             self.panel = None
+        elif kind == "open_link":
+            url = str(msg.get("url", ""))
+            if url.startswith("https://classroom.google.com/"):
+                from . import classroom_browser
+
+                # In Emporio's Chrome, where the school account is signed in.
+                threading.Thread(target=classroom_browser.open_visible, args=(url,),
+                                 daemon=True).start()
 
     def broadcast(self, payload: dict[str, Any]) -> None:
         if not self.loop or not self.clients:
@@ -585,3 +611,28 @@ class Emporio:
             await ws.send_text(data)
         except Exception:
             self.clients.discard(ws)
+
+
+def homework_card(hw: dict[str, Any]) -> dict[str, Any]:
+    """What the Classroom card on screen shows."""
+    items = [dict(i, overdue=True) for i in hw.get("overdue", [])] + \
+            [dict(i, overdue=False) for i in hw.get("due_soon", [])]
+    return {
+        "overdue": len(hw.get("overdue", [])),
+        "due_soon": len(hw.get("due_soon", [])),
+        "source": hw.get("source", ""),
+        "updated": hw.get("updated", ""),
+        "note": hw.get("note", ""),
+        "items": [
+            {
+                "course": i.get("course", ""),
+                "title": i.get("title", ""),
+                "description": i.get("description", ""),
+                "due": i.get("due_iso"),
+                "due_text": i.get("due_text", ""),
+                "link": i.get("link", ""),
+                "overdue": i["overdue"],
+            }
+            for i in items[:12]
+        ],
+    }
