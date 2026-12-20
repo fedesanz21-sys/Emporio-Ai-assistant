@@ -180,7 +180,7 @@ def _try_it() -> None:
         )
     except Exception as exc:
         _say(f"Classroom didn't answer: {google.friendly_error(exc)}")
-        _say("If Classroom is on a school account, say \"Emporio, connect my school account\".")
+        _say("If Classroom is on a school account, forward that Gmail here (see README).")
 
 
 def run(school_account: bool = False) -> int:
@@ -212,17 +212,10 @@ def run(school_account: bool = False) -> int:
         return 1
     _say()
     if not school_account:
-        _say("Is your Classroom on a DIFFERENT Google account, like a school email?")
-        if _wait("Type y for yes, or just press Enter for no").lower().startswith(("y", "s")):
-            _say()
-            _say("A browser window opens again. This time sign in with your SCHOOL account.")
-            _say("Same as before: Advanced, Go to Emporio, tick every box.")
-            try:
-                google.login(school_account=True)
-            except BaseException as exc:
-                _say(f"School sign-in didn't finish: {google.friendly_error(Exception(str(exc)))}")
-                _say("If your school blocks outside apps, Classroom can't be read. That's the school's setting.")
-            _say()
+        _say("Classroom on a school account? Forward that school Gmail to this Gmail")
+        _say("(README: 'Classroom on a school account') and Emporio reads your homework")
+        _say("from Classroom's emails. No school sign-in needed.")
+        _say()
     _try_it()
     _say()
     _say("All set. Say \"Emporio, check my email\" or \"Emporio, any homework?\"")

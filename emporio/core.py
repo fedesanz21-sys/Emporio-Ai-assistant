@@ -199,8 +199,7 @@ class Emporio:
             if payload.get("school"):
                 self._alert(f"Done, {settings.user_name}. I'll read Classroom from your school account now.")
             else:
-                self._alert(f"Done, {settings.user_name}. Gmail and Classroom are connected. "
-                            "If your Classroom is on a school account, say: connect my school account.")
+                self._alert(f"Done, {settings.user_name}. Gmail and Classroom are connected.")
             return
         if payload.get("type") == "google_connect_failed":
             self._alert(f"The Google sign-in didn't finish. {payload.get('error', '')}".strip())
@@ -447,7 +446,9 @@ class Emporio:
                 ],
             }
             if settings.announce_email:
-                fresh = google.list_emails("is:unread in:inbox category:primary newer_than:1d", 10)
+                fresh = google.list_emails(
+                    "is:unread in:inbox category:primary newer_than:1d -from:classroom.google.com", 10
+                )
                 alerts += self._new_alerts("mail", fresh["emails"], self._mail_alert)
         except Exception as exc:
             log.warning("Mail widget failed: %s", exc)
