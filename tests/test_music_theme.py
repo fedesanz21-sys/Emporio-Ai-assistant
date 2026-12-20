@@ -142,3 +142,53 @@ def test_music_loop_sends_song_then_lyrics_then_only_changes(monkeypatch):
     e._music_tick(m)
     assert sent and sent[0]["track"]["playing"] is False and "lyrics" not in sent[0]
     assert m.lyric_calls == 1
+
+
+def test_controls_on_a_mac_use_the_spotify_app(monkeypatch):
+    from emporio import mac_control as mc
+
+    ran = []
+    monkeypatch.setattr(music, "IS_MAC", True)
+    monkeypatch.setattr(mc, "is_running", lambda app: True)
+    monkeypatch.setattr(mc, "osascript", lambda s, timeout=15: ran.append(s) or "")
+    assert music.control("next")
+    assert music.control("seek", 61500)
+    assert ran == ['tell application "Spotify" to next track',
+                   'tell application "Spotify" to set player position to 61.50']
+    assert not music.control("rm -rf")
+
+
+def test_controls_fall_back_to_the_web_api(monkeypatch):
+    from emporio import mac_control as mc
+    from emporio import spotify
+
+    calls = []
+
+    class R:
+        status_code = 204
+
+    monkeypatch.setattr(music, "IS_MAC", True)
+    monkeypatch.setattr(mc, "is_running", lambda app: False)
+    monkeypatch.setattr(spotify, "configured", lambda: True)
+    monkeypatch.setattr(spotify, "_call", lambda m, p, **kw: calls.append((m, p, kw.get("params"))) or R())
+    assert music.control("seek", 1000)
+    assert music.control("play_pause", playing=True)
+    assert calls == [("PUT", "/me/player/seek", {"position_ms": 1000}), ("PUT", "/me/player/pause", None)]
+
+
+def test_ui_control_message_runs_and_refreshes(monkeypatch):
+    import threading
+
+    e = core.Emporio.__new__(core.Emporio)
+    e.music = {"track": {"id": "1", "playing": True}, "lyrics": None}
+    e._music_lock = threading.Lock()
+    sent, done = [], []
+    e.broadcast = sent.append
+    monkeypatch.setattr(music, "control", lambda a, p, playing: done.append((a, p, playing)) or True)
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    monkeypatch.setattr(e, "_music_tick", lambda m: done.append("tick"), raising=False)
+    e._music_control({"type": "music_control", "action": "seek", "position_ms": "4200"})
+    assert done == [("seek", 4200, True), "tick"]
+    monkeypatch.setattr(music, "control", lambda a, p, playing: False)
+    e._music_control({"action": "next"})
+    assert sent and sent[-1]["type"] == "notice"
