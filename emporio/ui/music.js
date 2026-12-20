@@ -4,6 +4,8 @@
  * - The orb, buttons and cards take the cover's brightest color, lifted so it
  *   always reads on the dark background.
  * - The lyrics button cycles: Cover → Lyrics → Cover + lyrics.
+ * - Play/pause, previous and next buttons, and the time line: tap or drag it
+ *   to move in the song.
  */
 (function () {
   const root = document.documentElement;
@@ -25,7 +27,13 @@
   head.innerHTML =
     '<div class="m-now"><span class="m-bars"><i></i><i></i><i></i></span><span class="m-src">Now playing</span></div>' +
     '<div class="m-title"></div><div class="m-artist"></div>' +
-    '<div class="m-progress"><span class="m-cur">0:00</span><span class="bar"><b></b></span><span class="m-dur">0:00</span></div>' +
+    '<div class="m-progress"><span class="m-cur">0:00</span><span class="bar" role="slider" aria-label="Song position" tabindex="0"><b></b><s></s></span><span class="m-dur">0:00</span></div>' +
+    '<div class="m-ctl">' +
+    '<button type="button" class="m-btn" data-m="previous" title="Previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M19 5.5v13L9 12z" fill="currentColor"/></svg></button>' +
+    '<button type="button" class="m-btn m-play" data-m="play_pause" title="Play or pause" aria-label="Play or pause">' +
+    '<svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13L19 12z" fill="currentColor"/></svg></button>' +
+    '<button type="button" class="m-btn" data-m="next" title="Next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M5 5.5v13L15 12z" fill="currentColor"/></svg></button>' +
+    '</div>' +
     '<button class="m-lyrics-btn" type="button" title="Lyrics">' +
     '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 11h11M4 16h8"/><circle cx="18" cy="17" r="2.2"/><path d="M20.2 17V9.5"/></svg>' +
     '<span class="m-lbl">Lyrics</span><span class="dots"><i></i><i></i><i></i></span></button>';
@@ -215,6 +223,53 @@
 
   function setLyrics(l) { lyrics = l; lastLine = -2; renderLyrics(true); }
 
+  // ----- controls: play/pause, skip, and tap or drag the line to move in the song -----
+  const control = (action, extra) => window.emporioSend && window.emporioSend({ type: "music_control", action, ...extra });
+  head.querySelectorAll(".m-btn").forEach((b) => b.addEventListener("click", () => {
+    const action = b.dataset.m;
+    if (track && action === "play_pause") {
+      // Show it at once; the next check from Spotify confirms it.
+      posMs = position(); posAt = performance.now();
+      track.playing = !track.playing;
+      root.dataset.mplaying = track.playing ? "1" : "0";
+      head.querySelector(".m-src").textContent = track.playing ? "Now playing" : "Paused";
+    }
+    // For play/pause, say what it should be now (the toggle above already flipped it).
+    control(action, action === "play_pause" && track ? { playing: track.playing } : {});
+  }));
+  const bar = head.querySelector(".m-progress .bar");
+  let dragging = null; // the position being dragged to, in ms
+  const atPointer = (e) => {
+    const r = bar.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (track.duration_ms || 0);
+  };
+  bar.addEventListener("pointerdown", (e) => {
+    if (!track || !track.duration_ms) return;
+    dragging = atPointer(e);
+    bar.setPointerCapture(e.pointerId);
+    bar.classList.add("drag");
+  });
+  bar.addEventListener("pointermove", (e) => { if (dragging !== null) dragging = atPointer(e); });
+  const drop = (e) => {
+    if (dragging === null) return;
+    if (e.type === "pointerup") dragging = atPointer(e);
+    const ms = Math.round(dragging);
+    dragging = null;
+    bar.classList.remove("drag");
+    if (e.type !== "pointerup") return;
+    posMs = ms; posAt = performance.now(); lastLine = -2;
+    control("seek", { position_ms: ms });
+  };
+  bar.addEventListener("pointerup", drop);
+  bar.addEventListener("pointercancel", drop);
+  bar.addEventListener("keydown", (e) => {
+    if (!track || !track.duration_ms || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    const ms = Math.max(0, Math.min(track.duration_ms, position() + (e.key === "ArrowRight" ? 10000 : -10000)));
+    posMs = ms; posAt = performance.now(); lastLine = -2;
+    control("seek", { position_ms: Math.round(ms) });
+  });
+
   // Which line is being sung: synced lyrics by time, plain ones spread over the song.
   function currentLine() {
     if (!lyrics || !lyrics.lines || !lyrics.lines.length) return -1;
@@ -267,10 +322,12 @@
     }
     drawBg(now / 1000);
     if (track) {
-      const p = position();
+      const p = dragging !== null ? dragging : position();
       head.querySelector(".m-cur").textContent = fmt(p);
       head.querySelector(".m-dur").textContent = fmt(track.duration_ms || 0);
-      head.querySelector(".bar b").style.width = `${(p / (track.duration_ms || 1)) * 100}%`;
+      const pct = `${(p / (track.duration_ms || 1)) * 100}%`;
+      head.querySelector(".bar b").style.width = pct;
+      head.querySelector(".bar s").style.left = pct;
     }
     renderLyrics(false);
   }

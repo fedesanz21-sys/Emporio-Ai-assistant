@@ -235,6 +235,28 @@ class Emporio:
         if track:
             self.music["track"] = track
 
+    def _music_control(self, msg: dict[str, Any]) -> None:
+        """A tap on the Music theme's buttons or time line."""
+        from . import music
+
+        action = str(msg.get("action", ""))
+        pos = msg.get("position_ms")
+        playing = msg.get("playing")
+        ok = music.control(
+            action,
+            position_ms=int(pos) if isinstance(pos, (int, float)) else None,
+            playing=playing if isinstance(playing, bool) else None,
+        )
+        if not ok:
+            self.broadcast({"type": "notice", "text": "I couldn't reach Spotify. Is it open?"})
+            return
+        # Show the new song or position straight away instead of at the next check.
+        time.sleep(0.35)
+        try:
+            self._music_tick(music)
+        except Exception:
+            log.exception("Now playing check after a control failed")
+
     @staticmethod
     def _expected_ms(old: dict[str, Any]) -> float:
         if not old.get("playing"):
@@ -680,6 +702,8 @@ class Emporio:
             self.panel = None
         elif kind == "open_gmail":
             self.open_gmail()
+        elif kind == "music_control":
+            threading.Thread(target=self._music_control, args=(msg,), daemon=True).start()
         elif kind == "read_email" and msg.get("id"):
             threading.Thread(target=self._send_email_body, args=(str(msg["id"]),),
                              daemon=True).start()

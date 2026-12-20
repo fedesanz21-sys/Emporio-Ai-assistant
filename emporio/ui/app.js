@@ -372,6 +372,7 @@
   function send(obj) {
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(obj));
   }
+  window.emporioSend = send; // the Music theme's play, skip and seek controls use it
 
   // ---------- controls ----------
   $("composer").addEventListener("submit", (e) => {

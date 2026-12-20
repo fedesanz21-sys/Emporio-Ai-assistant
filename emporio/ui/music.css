@@ -72,8 +72,32 @@ html[data-theme="music"] .music-head {
 }
 .m-artist { font-size: 12px; letter-spacing: 0.26em; text-transform: uppercase; color: rgba(255, 255, 255, 0.72); }
 .m-progress { width: min(260px, 60%); display: flex; align-items: center; gap: 10px; font-size: 10px; color: rgba(255, 255, 255, 0.55); font-variant-numeric: tabular-nums; }
-.m-progress .bar { flex: 1; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+.m-progress .bar { flex: 1; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); position: relative; cursor: pointer; touch-action: none; }
+/* A taller invisible strip so the thin line is easy to hit. */
+.m-progress .bar::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
 .m-progress .bar b { display: block; height: 100%; background: rgb(var(--soft-rgb)); border-radius: 2px; }
+.m-progress .bar s {
+  position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+  background: rgb(var(--soft-rgb)); transform: scale(0); transition: transform .2s var(--ease); pointer-events: none;
+}
+.m-progress .bar:hover s, .m-progress .bar.drag s, .m-progress .bar:focus-visible s { transform: scale(1); }
+.m-progress .bar:focus { outline: none; }
+.m-ctl { display: flex; align-items: center; gap: 14px; margin-top: -2px; }
+.m-btn {
+  width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  background: transparent; color: rgba(255, 255, 255, 0.72);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: color .2s, background .2s, transform .2s var(--spring);
+}
+.m-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.m-btn:active { transform: scale(0.9); }
+.m-btn svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.m-btn.m-play { width: 36px; height: 36px; background: rgba(255, 255, 255, 0.1); color: #fff; }
+.m-btn.m-play:hover { background: rgba(255, 255, 255, 0.18); }
+.m-btn.m-play svg { width: 16px; height: 16px; }
+.m-play .i-play { display: none; }
+html[data-mplaying="0"] .m-play .i-play { display: block; }
+html[data-mplaying="0"] .m-play .i-pause { display: none; }
 
 /* The lyrics button: Cover → Lyrics → Cover + lyrics. */
 .m-lyrics-btn {
@@ -142,15 +166,15 @@ html[data-theme="music"][data-mview="lyrics"] .lyrics .ln.now { font-size: 46px;
 html[data-theme="music"][data-mview="lyrics"] .caption { font-size: 19px; min-height: 2.4em; margin-top: 6px; }
 
 /* Cover + lyrics: record in the middle, three lines underneath. */
-html[data-theme="music"][data-mview="both"] .center { justify-content: flex-start; padding-top: 140px; }
-html[data-theme="music"][data-mview="both"] .orb-wrap { width: min(46vh, 100%); }
+html[data-theme="music"][data-mview="both"] .center { justify-content: flex-start; padding-top: 166px; }
+html[data-theme="music"][data-mview="both"] .orb-wrap { width: min(42vh, 100%); }
 html[data-theme="music"][data-mview="both"] .lyrics { height: 168px; flex: none; margin-top: 10px; }
 html[data-theme="music"][data-mview="both"] .lyrics .ln { font-size: 22px; }
 html[data-theme="music"][data-mview="both"] .lyrics .ln.now { font-size: 33px; }
 html[data-theme="music"][data-mview="both"] .caption { font-size: 18px; min-height: 2.2em; margin-top: 2px; }
 
 /* Cover only */
-html[data-theme="music"][data-mview="cover"] .orb-wrap { width: min(58vh, 100%); margin-top: 90px; }
+html[data-theme="music"][data-mview="cover"] .orb-wrap { width: min(56vh, 100%); margin-top: 128px; }
 
 /* Theme picker swatch */
 .swatch.music {

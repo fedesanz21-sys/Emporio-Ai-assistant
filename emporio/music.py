@@ -157,6 +157,79 @@ def now_playing() -> dict[str, Any] | None:
     return track or None
 
 
+# ------------------------------------------------------------------- controls
+
+CONTROLS = ("play_pause", "next", "previous", "seek")
+
+
+def control(action: str, position_ms: int | None = None, playing: bool | None = None) -> bool:
+    """Play/pause, skip, go back, or jump to a point in the song. True if it went through.
+
+    The Spotify app on a Mac first (AppleScript, instant, no sign-in), then
+    Spotify's Web API when connect_spotify was run, then Windows' media keys
+    (those can't jump to a point in the song)."""
+    if action not in CONTROLS:
+        return False
+    if action == "seek":
+        if position_ms is None:
+            return False
+        position_ms = max(0, int(position_ms))
+    if IS_MAC and _mac_control(action, position_ms):
+        return True
+    if _web_control(action, position_ms, playing):
+        return True
+    if action != "seek":
+        from . import pc_control as pc
+
+        if pc.IS_WINDOWS:
+            try:
+                pc.media(action)
+                return True
+            except Exception as exc:
+                log.debug("Media key failed: %s", exc)
+    return False
+
+
+_MAC_COMMANDS = {"play_pause": "playpause", "next": "next track", "previous": "previous track"}
+
+
+def _mac_control(action: str, position_ms: int | None) -> bool:
+    from . import mac_control as mc
+
+    if not mc.is_running("Spotify"):
+        return False
+    command = (f"set player position to {position_ms / 1000:.2f}" if action == "seek"
+               else _MAC_COMMANDS[action])
+    try:
+        mc.osascript(f'tell application "Spotify" to {command}', timeout=5)
+        return True
+    except Exception as exc:
+        log.debug("Spotify AppleScript control failed: %s", exc)
+        return False
+
+
+def _web_control(action: str, position_ms: int | None, playing: bool | None) -> bool:
+    from . import spotify
+
+    if not spotify.configured():
+        return False
+    try:
+        if action == "seek":
+            resp = spotify._call("PUT", "/me/player/seek", params={"position_ms": position_ms})
+        elif action == "play_pause":
+            # The page says what it wants now; without that, ask Spotify what it's doing.
+            if playing is None:
+                state = spotify._call("GET", "/me/player")
+                playing = not (state.status_code == 200 and state.json().get("is_playing"))
+            resp = spotify._call("PUT", "/me/player/play" if playing else "/me/player/pause")
+        else:
+            resp = spotify._call("POST", f"/me/player/{action}")
+    except Exception as exc:
+        log.debug("Web API control failed: %s", exc)
+        return False
+    return resp.status_code in (200, 202, 204)
+
+
 # --------------------------------------------------------------------- covers
 
 _covers: dict[str, str] = {}
