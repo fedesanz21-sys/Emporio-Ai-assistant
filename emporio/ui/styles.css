@@ -225,6 +225,7 @@ html, body {
 }
 .orb-wrap { width: min(62vh, 100%); aspect-ratio: 1; position: relative; }
 #orb { width: 100%; height: 100%; display: block; }
+#orb3d { position: absolute; inset: 0; margin: auto; display: block; pointer-events: none; }
 .state {
   margin-top: -6px;
   font-size: 11px;
@@ -416,6 +417,29 @@ html[data-theme="midnight"] body {
     radial-gradient(1100px 650px at 50% 42%, rgba(60, 100, 220, 0.09), transparent 62%),
     #000;
 }
+html[data-theme="silver"] {
+  --accent-rgb: 196, 200, 208;
+  --soft-rgb: 236, 238, 242;
+  --glow-rgb: 70, 74, 84;
+  --core-rgb: 255, 255, 255;
+  --highlight: #ffffff;
+  --btn-a: #d6d9de;
+  --btn-b: #d6d9de;
+  --btn-ink: #0a0a0b;
+  --bg: #000;
+  --bg-2: #000;
+  --panel: rgba(255, 255, 255, 0.025);
+  --line: rgba(200, 204, 212, 0.12);
+  --line-strong: rgba(200, 204, 212, 0.3);
+  --gold-deep: #9a9ea6;
+  --text: #e6e8ec;
+  --muted: #8a8d93;
+  --faint: #4b4d52;
+  --danger: #c9ccd2;
+}
+html[data-theme="silver"] body { background: #000; }
+html[data-theme="silver"] .grain, html[data-theme="silver"] .aurora { display: none; }
+html[data-theme="silver"] .caption::before { display: none; }
 html[data-theme="space"] body { background: #02030a; }
 html[data-theme="space"] .grain { opacity: 0.025; }
 html[data-theme="space"] .card { backdrop-filter: blur(10px) saturate(120%); }
@@ -443,6 +467,17 @@ html[data-theme="space"] #sky { opacity: 1; }
   pointer-events: none;
 }
 html[data-theme="crimson"] #crimson { opacity: 1; }
+
+/* Silver theme's still galaxy */
+#silver {
+  position: fixed; inset: 0;
+  width: 100vw; height: 100vh;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+  pointer-events: none;
+}
+html[data-theme="silver"] #silver { opacity: 1; }
 .sky-label {
   position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
   font-size: 10px; letter-spacing: 0.3em; text-transform: uppercase;
@@ -514,6 +549,7 @@ html[data-theme="space"] .sky-label { display: block; }
     repeating-linear-gradient(-60deg, rgba(255, 60, 70, 0.35) 0 1px, transparent 1px 7px),
     radial-gradient(circle at 35% 35%, #ffd9d6, #ec3440 45%, #0a0102 75%);
 }
+.swatch.silver { background: radial-gradient(circle at 35% 35%, #ffffff, #c4c8d0 40%, #000 75%); }
 .swatch.midnight { background: radial-gradient(circle at 35% 35%, #e3ecff, #5c8cee 45%, #000 75%); }
 .swatch.space {
   background:
@@ -820,3 +856,29 @@ html[data-theme="midnight"] .aurora i { opacity: .28; }
 .time { font-weight: 800; letter-spacing: -0.04em; }
 .stat-num { font-weight: 800; letter-spacing: -0.035em; }
 .big-number, .summary-strip .s-value, .inv-price, .weather .w-temp { font-weight: 700; letter-spacing: -0.02em; }
+
+/* ---------- Type: Gloock (Ques style) ----------
+   One display face for the clock, numbers, headings and the caption, in one
+   solid color with no gradients or glow. Messages, emails and other things to
+   read stay in the plain sans so they are easy to read. Gloock has one weight,
+   so the display text is set to 400 and never fake-bolded. */
+:root { --serif: "Gloock", "Times New Roman", Georgia, serif; --num: var(--serif); }
+.time, .stat-num, .big-number, .summary-strip .s-value, .inv-price, .weather .w-temp, .seg-count,
+.greeting, .brand-name, .card-title, .panel-title, .proj-name, .sky-tip .t-name, .caption {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-synthesis: none;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
+  filter: none;
+}
+.time, .stat-num, .big-number, .summary-strip .s-value, .inv-price, .weather .w-temp, .seg-count { color: var(--gold-soft); animation: none; }
+.time { font-size: 96px; letter-spacing: -0.01em; line-height: 1; }
+.stat-num { font-size: 52px; letter-spacing: -0.01em; }
+.greeting { font-size: 30px; letter-spacing: -0.01em; }
+.brand-name { letter-spacing: 0.28em; }
+.card-title { font-size: 16px; letter-spacing: 0; }
+.caption { font-size: 26px; letter-spacing: -0.005em; line-height: 1.3; }
+.badge { font-family: var(--sans); }
+.msg.assistant .text { font-family: var(--sans); font-size: 16px; font-weight: 600; line-height: 1.45; }

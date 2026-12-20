@@ -49,7 +49,7 @@
   // ---------- theme ----------
   let theme = "gold";
   function applyTheme(t, tell) {
-    if (!["gold", "midnight", "space", "crimson", "music"].includes(t)) return;
+    if (!["gold", "midnight", "silver", "space", "crimson", "music"].includes(t)) return;
     theme = t;
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem("emporio-theme", t); } catch (_) {}
@@ -58,6 +58,7 @@
     requestAnimationFrame(() => window.Orb.refreshPalette());
     window.Sky.setActive(t === "space");
     if (window.Crimson) window.Crimson.setActive(t === "crimson");
+    if (window.Silver) window.Silver.setActive(t === "silver");
     if (window.Music) window.Music.setActive(t === "music");
     if (tell) send({ type: "theme", theme: t });
   }

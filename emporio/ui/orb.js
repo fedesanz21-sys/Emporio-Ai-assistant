@@ -1,4 +1,6 @@
-// The golden orb: Emporio's face. Calm when idle, alert when hearing,
+// The orb's state and voice energy, plus the old 2D orb drawn when WebGL is
+// missing (orb3d.js draws the liquid metal orb otherwise).
+// The 2D orb: Calm when idle, alert when hearing,
 // orbiting arcs while thinking, and pulsing with his voice while speaking.
 (function () {
   const canvas = document.getElementById("orb");
@@ -78,6 +80,8 @@
     Orb.target = base + speechLevel(now) * 0.7;
     Orb.energy += (Orb.target - Orb.energy) * (st === "speaking" ? 0.35 : 0.06);
     const e = Orb.energy;
+    // The 3D orb (orb3d.js) draws instead when WebGL works; this keeps the energy.
+    if (Orb.use3d) { requestAnimationFrame(frame); return; }
 
     ctx.clearRect(0, 0, W, H);
     const cx = W / 2, cy = H / 2;
