@@ -8,7 +8,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .config import UI_DIR
@@ -38,6 +38,15 @@ def create_app(emporio: Emporio) -> FastAPI:
     @app.get("/")
     async def index():
         return FileResponse(UI_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/music/art")
+    async def music_art():
+        # Only ever the cover of the song playing now: not a way to fetch any address.
+        found = await asyncio.to_thread(emporio.music_art)
+        if not found:
+            return Response(status_code=404)
+        data, kind = found
+        return Response(content=data, media_type=kind, headers={"Cache-Control": "max-age=3600"})
 
     app.mount("/ui", _FreshStatic(directory=UI_DIR), name="ui")
 

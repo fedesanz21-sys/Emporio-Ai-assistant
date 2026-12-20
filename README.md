@@ -26,7 +26,8 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | "Emporio, what should I work on today?" | He opens your projects board and suggests the next step. |
 | "Emporio, add a project: history essay, due Friday." | He adds it to your board. |
 | "Emporio, how's my Mac doing?" | CPU, memory, disk, battery and what's using the most. |
-| "Emporio, switch to space mode." / "crimson mode" | Changes the theme. |
+| "Emporio, switch to space mode." / "crimson mode" / "music mode" | Changes the theme. |
+| "Emporio, show the lyrics." / "hide the lyrics" / "cover and lyrics" | Music theme: picks how the song is shown. |
 | "Emporio, concentrate mode." / "modo concentración" | Switches to the Midnight theme and plays your **Lock In** playlist on Spotify. |
 | "Emporio, close that." | Closes the investments or projects page. |
 | "Emporio, play Passionfruit by Drake." / "ponme Tusa" | Finds the song and starts playing it on Spotify (no Premium needed). |
@@ -49,6 +50,7 @@ Click **Theme** at the bottom right (or ask him):
 - **Midnight**: all black with a blue orb.
 - **Crimson**: red and black, with a living honeycomb pattern. Waves of light run across it by themselves, the cells glow around your cursor, and a click sends out a ripple.
 - **Space**: the real sky over your city right now, with stars, constellations, the Moon and planets in their true positions. It updates as the night goes on. Hover over a star, planet or constellation line to see its name, what kind of star it is, how far away it is, and a fun fact. Stars are drawn even in daytime, as if the sky were dark.
+- **Music**: the song playing on Spotify becomes the theme. The background is moving clouds in the cover's colors, and the orb, clock, buttons and cards change to match each song. The **Lyrics** button under the song name switches between three looks: the cover as a spinning record with the orb in its middle, lyrics only (no picture, the words are the theme), and cover plus lyrics underneath. The line being sung is highlighted. You can also say "music mode", "show the lyrics", "hide the lyrics" or "cover and lyrics". It reads the Spotify app on your Mac directly (no sign-in needed); with `connect_spotify` it works on Windows too. Lyrics come from LRCLIB, a free lyrics library, so a few songs may have none.
 
 **Privacy:** the microphone is processed on your Mac. Nothing is sent anywhere unless the sentence has "Emporio" in it (or it's your reply right after he talks). The **Mic** button in the app turns the microphone off completely.
 
@@ -139,7 +141,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 
 ## Using the app
 - **Mic on / Mic off**: turns listening on or off.
-- **Theme**: Gold, Midnight, Space or Crimson.
+- **Theme**: Gold, Midnight, Space, Crimson or Music.
 - **Stop** (or the Esc key): makes him stop talking.
 - Type in the box if you don't want to talk.
 - **Green dot** (or F11): full screen. The red and yellow dots at the top left close and minimize, like any Mac app.

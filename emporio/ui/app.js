@@ -38,6 +38,7 @@
     manage_project: (a) => `Project · ${a.name}`,
     open_project: (a) => `Opening ${a.name}`,
     set_theme: (a) => `Theme · ${a.theme}`,
+    lyrics: (a) => ({ lyrics: "Lyrics on", both: "Cover and lyrics", cover: "Lyrics off" }[a.view] || "Lyrics"),
     concentrate_mode: () => "Lock-in mode · Lock In",
     close_panel: () => "Closing the page",
   };
@@ -45,7 +46,7 @@
   // ---------- theme ----------
   let theme = "gold";
   function applyTheme(t, tell) {
-    if (!["gold", "midnight", "space", "crimson"].includes(t)) return;
+    if (!["gold", "midnight", "space", "crimson", "music"].includes(t)) return;
     theme = t;
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem("emporio-theme", t); } catch (_) {}
@@ -54,6 +55,7 @@
     requestAnimationFrame(() => window.Orb.refreshPalette());
     window.Sky.setActive(t === "space");
     if (window.Crimson) window.Crimson.setActive(t === "crimson");
+    if (window.Music) window.Music.setActive(t === "music");
     if (tell) send({ type: "theme", theme: t });
   }
   try { applyTheme(localStorage.getItem("emporio-theme") || "gold", false); } catch (_) { applyTheme("gold", false); }
@@ -291,6 +293,7 @@
           renderWidgets(msg.widgets || {});
           renderWeather(msg.weather);
           if (msg.location) window.Sky.setLocation(msg.location);
+          if (msg.music && window.Music) window.Music.update(msg.music);
           if (msg.theme) applyTheme(msg.theme, false);
           window.Panels.show(msg.panel);
           setState(msg.state);
@@ -339,6 +342,12 @@
           break;
         case "panel":
           window.Panels.show(msg);
+          break;
+        case "music":
+          if (window.Music) window.Music.update(msg);
+          break;
+        case "music_view":
+          if (window.Music) window.Music.setView(msg.view);
           break;
       }
     };
