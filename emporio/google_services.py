@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import html
 import logging
+import os
 import re
 import sys
 import threading
@@ -102,6 +103,10 @@ def login(school_account: bool = False) -> None:
             "download it from Google Cloud Console and put it in the Emporio folder."
         )
     scopes = CLASSROOM_SCOPES if school_account else SCOPES
+    # Google sometimes grants a newer name for a permission than the one asked for
+    # (classroom.coursework.me -> classroom.student-submissions.me). Accept that
+    # instead of failing the sign-in with "Scope has changed".
+    os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
     flow = InstalledAppFlow.from_client_secrets_file(str(secrets), scopes)
     creds = flow.run_local_server(port=0, prompt="consent select_account")
     target = (
