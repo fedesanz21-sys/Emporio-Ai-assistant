@@ -406,12 +406,33 @@ def _check_classroom(cmd: str) -> Quick | None:
                  run=cb.check_and_report, background=True)
 
 
+# "Emporio, show me my Gmail" / "Emporio, emails": the big Gmail view, instantly.
+_SHOW_GMAIL = (
+    r"(?:(?:show|open|pull up|bring up|let me see|see|ensename|muestrame|abre|abreme|pon)"
+    r"(?: me)?(?: (?:my|mi|mis|el|la|los))? (?:gmail|emails?|e mails?|mails?|inbox|correos?|"
+    r"bandeja de entrada)|(?:my |mis )?(?:gmail|emails|e mails|inbox|correos))"
+)
+
+
+def _gmail(cmd: str) -> Quick | None:
+    if not re.fullmatch(_SHOW_GMAIL, cmd):
+        return None
+
+    def run() -> str:
+        from . import bus
+
+        bus.emit({"type": "open_gmail"})
+        return "Here's your Gmail."
+
+    return Quick("show_gmail", {}, "Here's your Gmail.", "Aquí tienes tu Gmail.", run=run)
+
+
 def match(text: str) -> Quick | None:
     """The instant command in what was said, or None to let the AI handle it."""
     cmd = _strip(text)
     if not cmd or len(cmd.split()) > 7:
         return None
-    for finder in (_window, _focus, _google, _check_classroom, _media, _music, _theme, _lyrics, _song, _apps):
+    for finder in (_window, _focus, _google, _check_classroom, _gmail, _media, _music, _theme, _lyrics, _song, _apps):
         try:
             found = finder(cmd)
         except Exception:
@@ -431,7 +452,7 @@ def common_lines() -> list[str]:
     from . import focus
 
     lines += [focus.REPLY_EN, focus.REPLY_ES]
-    lines += ["Checking Classroom.", "Miro Classroom."]
+    lines += ["Checking Classroom.", "Miro Classroom.", "Here's your Gmail.", "Aquí tienes tu Gmail."]
     lines += ["I'm back.", "Aquí estoy.", "Back on.", "Seguimos.", "Music coming up.", "Marchando la música.",
               "No hay nada sonando ahora mismo."]
     return lines

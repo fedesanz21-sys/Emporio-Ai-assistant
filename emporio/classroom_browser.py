@@ -233,7 +233,8 @@ _READ_JS = r"""
       text = box.innerText.trim();
     items.push({ href, lines: text.split('\n').map(s => s.trim()).filter(Boolean), section: heading(box || a) });
   }
-  return { url: location.href, title: document.title, items };
+  return { url: location.href, title: document.title, items,
+           text: (document.body.innerText || '').slice(0, 6000) };
 })()
 """
 
@@ -443,8 +444,10 @@ def scrape(days_ahead: int = 7) -> dict[str, Any]:
         page, target = _open_tab()
         try:
             page.call("Page.enable")
-            assigned = _read(page, PAGES["assigned"]).get("items", [])
-            missing = _read(page, PAGES["missing"]).get("items", [])
+            first = _read(page, PAGES["assigned"])
+            second = _read(page, PAGES["missing"])
+            assigned, missing = first.get("items", []), second.get("items", [])
+            _save_last_read(first, second)
         except NeedsSignIn:
             page.close()
             _close_tab(target)
@@ -461,6 +464,22 @@ def scrape(days_ahead: int = 7) -> dict[str, Any]:
     result = build(assigned, missing, settings.classroom_classes, days_ahead)
     _save({"needs_sign_in": False, "homework": result, "at": time.time()})
     return result
+
+
+LAST_READ_FILE = DATA_DIR / "classroom_last_read.txt"
+
+
+def _save_last_read(*pages: dict[str, Any]) -> None:
+    """What the pages looked like, to fix the reading if Classroom changes its layout."""
+    try:
+        parts = []
+        for p in pages:
+            parts.append(f"=== {p.get('url', '')} ({len(p.get('items', []))} tasks found)\n")
+            parts.append(json.dumps(p.get("items", []), ensure_ascii=False, indent=1))
+            parts.append("\n--- page text ---\n" + str(p.get("text", "")) + "\n\n")
+        LAST_READ_FILE.write_text("".join(parts), encoding="utf-8")
+    except Exception:
+        log.exception("Couldn't save the last Classroom read")
 
 
 def _save(data: dict[str, Any]) -> None:

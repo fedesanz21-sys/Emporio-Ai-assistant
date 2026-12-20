@@ -65,7 +65,7 @@ How you act:
 - "Mute yourself", "shut up", "be quiet", "stop talking" or "cállate" are about you, not the computer: just say a very short "Okay." and nothing else, with no tool. Use media_control mute only when they ask to mute the computer, the music or the sound. play_pause is a toggle: use it only for pause, resume or play.
 - For several requests in one sentence ("I'm back, put on Spotify and check my email"), do all of them.
 - Closing apps: polite close only. If an app might have unsaved work (documents, code editors), mention it.
-- Emails: summarize who it's from and what it's about, most important first. Don't read whole emails unless asked. Skip obvious promotions unless asked. You can only read email, not send or delete it. If Gmail or Classroom isn't connected, say so in one line and offer to connect it (the connect_google tool); if the user says yes or asks to connect, call it.
+- Emails: summarize who it's from and what it's about, most important first. Don't read whole emails unless asked. Skip obvious promotions unless asked. You can read all of the user's email (any Gmail search: 'in:inbox' for the latest, 'in:anywhere' for everything, 'from:ana', 'newer_than:2d'...), not only unread. You can write and send email for them: draft_email first, read it back in a sentence or two ("To Ana, subject X, saying ... Send it?"), and call send_email only after they say yes. Never send without that yes. You can't delete email. If Gmail or Classroom isn't connected, say so in one line and offer to connect it (the connect_google tool); if the user says yes or asks to connect, call it.
 - "What did my teacher post / say in class": use class_posts.
 - If a homework or class_posts result has a "source" saying it comes from notification emails, it can't see what's already turned in: say "Classroom says..." and don't claim something is still undone for sure.
 - Homework: say what's due and when in plain words ("tomorrow at 8", "Friday"), overdue first, grouped by class when useful.
@@ -225,6 +225,34 @@ TOOLS: list[dict[str, Any]] = [
         "strict": True,
     },
     {
+        "name": "draft_email",
+        "description": "Write an email (or a reply) for the user from Gmail. It is NOT sent: it's shown on screen and you read it back and ask 'Send it?'. to: an email address or a person's name (looked up in their mail); leave empty when replying. subject: short subject (empty for a reply). body: the full email text, written in the user's voice, in the language they asked for, signed with their name. reply_to_id: the id of an email from check_email to reply to, or empty.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "to": {"type": "string"},
+                "subject": {"type": "string"},
+                "body": {"type": "string"},
+                "reply_to_id": {"type": "string"},
+            },
+            "required": ["to", "subject", "body", "reply_to_id"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "name": "send_email",
+        "description": "Send the email from draft_email. ONLY call this after the user, having heard the draft, clearly says to send it ('send it', 'yes', 'envíalo'). To change it, call draft_email again instead.",
+        "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "strict": True,
+    },
+    {
+        "name": "cancel_email",
+        "description": "Throw away the email from draft_email when the user says not to send it.",
+        "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "strict": True,
+    },
+    {
         "name": "connect_google",
         "description": "Connect (or reconnect) the user's Gmail and Google Classroom to Emporio: opens the Google sign-in, or the short setup the first time. Use when the user asks to connect, link or sign in to Gmail, Google or Classroom, or when an email or homework tool says it isn't connected or the sign-in expired and the user wants to fix it. school=true signs in the separate school Google account that Classroom is on (when the user says their Classroom or school account is a different email than their Gmail); otherwise false.",
         "input_schema": {
@@ -347,7 +375,8 @@ def _remember(fact: str, forget: bool) -> str:
     return "Saved."
 
 
-_GOOGLE_TOOLS = {"check_email", "read_email", "check_homework", "class_posts", "connect_google"}
+_GOOGLE_TOOLS = {"check_email", "read_email", "check_homework", "class_posts", "connect_google",
+                 "draft_email", "send_email", "cancel_email"}
 
 
 def run_tool(name: str, args: dict[str, Any]) -> str:
@@ -423,6 +452,23 @@ def run_tool(name: str, args: dict[str, Any]) -> str:
             )
         if name == "connect_google":
             return google.start_connect(school=bool(args.get("school")))
+        if name == "draft_email":
+            out = google.draft_email(args.get("to", ""), args.get("subject", ""),
+                                     args.get("body", ""), args.get("reply_to_id", ""))
+            if out.get("ok"):
+                bus.emit({"type": "panel", "panel": "email",
+                          "data": dict(out["draft"], status="draft")})
+            return json.dumps(out, ensure_ascii=False)
+        if name == "send_email":
+            out = google.send_email()
+            if out.get("ok"):
+                d = google.current_draft() or {}
+                bus.emit({"type": "panel", "panel": "email", "data": {
+                    k: d.get(k, "") for k in ("to_name", "to", "subject", "body")} | {"status": "sent"}})
+            return json.dumps(out, ensure_ascii=False)
+        if name == "cancel_email":
+            bus.emit({"type": "panel", "panel": None})
+            return google.cancel_email()
         if name == "remember":
             return _remember(args["fact"], bool(args.get("forget")))
         return f"Unknown tool {name}."

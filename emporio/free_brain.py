@@ -167,6 +167,7 @@ _LOOKING = {
     "read_email": ("Opening that email.", "Abro ese correo."),
     "check_homework": ("Checking Classroom.", "Miro Classroom."),
     "class_posts": ("Checking your class posts.", "Miro los avisos de clase."),
+    "draft_email": ("Writing it.", "Lo escribo."),
     "get_weather": ("Checking the weather.", "Miro el tiempo."),
     "show_investments": ("Pulling up your investments.", "Te enseño tus inversiones."),
     "show_projects": ("Pulling up your projects.", "Te enseño tus proyectos."),
