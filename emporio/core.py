@@ -218,6 +218,8 @@ class Emporio:
 
     def submit(self, text: str, kind: str = "ask", language: str | None = None, audio: Any = None) -> None:
         """kind 'ask' sends to the brain; 'say' just speaks the text."""
+        if kind == "ask":
+            google.note_user_turn()  # lets a waiting email be sent once you say so
         self._jobs.put((kind, text, language, audio))
 
     def _on_heard(self, text: str, addressed: bool, language: str | None = None, audio: Any = None) -> None:
@@ -448,11 +450,12 @@ class Emporio:
                 self._alert(line)
             return
         try:
-            mail = google.list_emails("is:unread in:inbox", 4)
             widgets["mail"] = {
                 "unread": google.unread_count(),
                 "items": [
-                    {"from": e["from"], "subject": e["subject"]} for e in mail["emails"]
+                    {"from": e["from"], "subject": e["subject"], "unread": e["unread"],
+                     "link": f"https://mail.google.com/mail/u/0/#inbox/{e['id']}"}
+                    for e in google.latest_emails(8)
                 ],
             }
             if settings.announce_email:
@@ -592,7 +595,11 @@ class Emporio:
             self.panel = None
         elif kind == "open_link":
             url = str(msg.get("url", ""))
-            if url.startswith("https://classroom.google.com/"):
+            if url.startswith("https://mail.google.com/"):
+                import webbrowser
+
+                webbrowser.open(url)
+            elif url.startswith("https://classroom.google.com/"):
                 from . import classroom_browser
 
                 # In Emporio's Chrome, where the school account is signed in.
@@ -623,6 +630,7 @@ def homework_card(hw: dict[str, Any]) -> dict[str, Any]:
         "source": hw.get("source", ""),
         "updated": hw.get("updated", ""),
         "note": hw.get("note", ""),
+        "hint": hw.get("hint", ""),
         "items": [
             {
                 "course": i.get("course", ""),

@@ -27,6 +27,8 @@
     read_email: () => "Reading an email",
     check_homework: () => "Checking Classroom",
     check_classroom: () => "Reading Classroom",
+    draft_email: (a) => `Writing an email${a.to ? " to " + a.to : ""}`,
+    send_email: () => "Sending the email",
     remember: (a) => (a.forget ? "Forgetting a note" : "Saving to memory"),
     close_app: (a) => `Closing ${a.name}`,
     pc_status: () => "Checking the PC",
@@ -187,12 +189,13 @@
       mailBody.appendChild(n);
       const rows = el("div", "rows");
       for (const e of w.mail.items) {
-        const r = el("div", "row");
+        const r = el("div", "row" + (e.unread ? " unread" : "") + (e.link ? " link" : ""));
         r.appendChild(el("div", "a", e.from));
         r.appendChild(el("div", "b", e.subject));
+        if (e.link) r.addEventListener("click", () => send({ type: "open_link", url: e.link }));
         rows.appendChild(r);
       }
-      if (!w.mail.items.length) rows.appendChild(el("div", "placeholder", "Inbox zero. Nice."));
+      if (!w.mail.items.length) rows.appendChild(el("div", "placeholder", "Your inbox is empty."));
       mailBody.appendChild(rows);
     } else {
       mailBody.appendChild(el("div", "placeholder", "Couldn’t load Gmail right now."));
@@ -227,7 +230,11 @@
       if (i.link) r.addEventListener("click", () => send({ type: "open_link", url: i.link }));
       rows.appendChild(r);
     }
-    if (!h.items.length) rows.appendChild(el("div", "placeholder", "Nothing to do. You’re clear."));
+    if (!h.items.length) {
+      const msg = h.hint ? "Say “Emporio, check my Classroom” to read your school Classroom."
+                         : "Nothing to do. You’re clear.";
+      rows.appendChild(el("div", "placeholder", msg));
+    }
     hwBody.appendChild(rows);
   }
 

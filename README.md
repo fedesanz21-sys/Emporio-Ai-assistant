@@ -13,6 +13,7 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | "Emporio, do I have any homework today?" | He checks Google Classroom and says what's due. |
 | "Emporio, check my Classroom." | He reads your Classroom (4º ESO classes) and fills the Classroom card with clickable tasks. |
 | "Emporio, what did my teacher post?" | He reads the latest posts in your Classroom class streams. |
+| "Emporio, email Ana that I'll be late." | He writes it, shows it on screen and reads it back. Say "send it" and it goes from your Gmail. Nothing is sent before you say so. |
 | "Emporio, connect my Gmail." | He sets up Gmail and Classroom, or signs you in again. |
 | "Emporio, open Discord." / "open YouTube" | He opens the app, or the website. |
 | "Emporio, next song." / "turn it down" / "pause" | He controls the music and the volume. |

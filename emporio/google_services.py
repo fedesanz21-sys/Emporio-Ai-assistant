@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -17,7 +18,11 @@ from .config import SCRIPT_EXT, settings
 
 log = logging.getLogger("emporio.google")
 
-GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+GMAIL_SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.send",
+]
+SEND_SCOPE = GMAIL_SCOPES[1]
 CLASSROOM_SCOPES = [
     "https://www.googleapis.com/auth/classroom.courses.readonly",
     "https://www.googleapis.com/auth/classroom.coursework.me.readonly",
@@ -46,7 +51,7 @@ def friendly_error(exc: Exception) -> str:
     text = str(exc)
     low = text.lower()
     status = getattr(getattr(exc, "resp", None), "status", None)
-    if "insufficient" in low and "scope" in low:
+    if ("insufficient" in low and "scope" in low) or "insufficientpermissions" in low:
         return ("Google didn't give me permission for that yet. Say 'connect my Gmail' and "
                 "tick every box when you sign in.")
     if "has not been used in project" in low or "is disabled" in low:
@@ -316,6 +321,155 @@ def read_email(message_id: str) -> dict[str, Any]:
         "date": _header(headers, "Date"),
         "body": body,
     }
+
+
+def latest_emails(max_results: int = 8) -> list[dict[str, Any]]:
+    """The newest emails in the inbox, read or not (for the Gmail card)."""
+    return list_emails("in:inbox", max_results)["emails"]
+
+
+# ---------------------------------------------------------- sending mail
+#
+# Two steps, on purpose: draft_email shows and reads back the email; send_email only
+# sends it after the user has spoken again (said "send it"). The AI can't do both
+# in one go without the user hearing the draft first.
+
+_draft: dict[str, Any] | None = None
+_last_user_turn = 0.0
+
+
+def note_user_turn() -> None:
+    """Called each time the user says something to Emporio."""
+    global _last_user_turn
+    _last_user_turn = time.time()
+
+
+_EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def find_address(who: str) -> list[tuple[str, str]]:
+    """'Ana' -> [('Ana Pérez', 'ana@x.com')], from people in your email."""
+    who = who.strip()
+    if _EMAIL.fullmatch(who):
+        return [(who, who)]
+    svc = _service("gmail", "v1")
+    resp = (
+        svc.users().messages()
+        .list(userId="me", q=f'from:"{who}" OR to:"{who}"', maxResults=15)
+        .execute()
+    )
+    found: dict[str, str] = {}
+    words = [w for w in re.split(r"\s+", who.lower()) if w]
+    for m in resp.get("messages", []):
+        msg = svc.users().messages().get(
+            userId="me", id=m["id"], format="metadata", metadataHeaders=["From", "To", "Cc"]
+        ).execute()
+        for h in msg.get("payload", {}).get("headers", []):
+            for part in re.split(r",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", h.get("value", "")):
+                addr = _EMAIL.search(part)
+                if not addr:
+                    continue
+                name = _sender_name(part) if "<" in part else ""
+                hay = (name + " " + addr.group(0)).lower()
+                if all(w in hay for w in words):
+                    found.setdefault(addr.group(0).lower(), name or addr.group(0))
+    return [(name, addr) for addr, name in found.items()]
+
+
+def can_send() -> bool:
+    """Signed in with permission to send (sign-ins from before this need redoing)."""
+    import json as _json
+
+    try:
+        data = _json.loads(settings.google_token_file.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    scopes = data.get("scopes") or []
+    if isinstance(scopes, str):
+        scopes = scopes.split()
+    return SEND_SCOPE in scopes
+
+
+def draft_email(to: str, subject: str, body: str, reply_to_id: str = "") -> dict[str, Any]:
+    """Prepare an email and show it. Nothing is sent here."""
+    global _draft
+    _load_credentials()  # not connected at all -> GoogleNotConnected
+    if not can_send():
+        return {"ok": False, "error": "I can read your Gmail but don't have permission to send yet. "
+                                      "Say 'connect my Gmail' once more and tick every box, "
+                                      "including 'Send email on your behalf'."}
+    thread_id, in_reply_to = "", ""
+    if reply_to_id:
+        svc = _service("gmail", "v1")
+        orig = svc.users().messages().get(
+            userId="me", id=reply_to_id, format="metadata",
+            metadataHeaders=["From", "Subject", "Message-ID", "Reply-To"],
+        ).execute()
+        headers = orig.get("payload", {}).get("headers", [])
+        to = to or _header(headers, "Reply-To") or _header(headers, "From")
+        old_subject = _header(headers, "Subject")
+        subject = subject or (old_subject if old_subject.lower().startswith("re:") else f"Re: {old_subject}")
+        thread_id, in_reply_to = orig.get("threadId", ""), _header(headers, "Message-ID")
+    addr_match = _EMAIL.search(to or "")
+    if addr_match and ("<" in to or _EMAIL.fullmatch(to.strip())):
+        name, address = _sender_name(to) if "<" in to else to.strip(), addr_match.group(0)
+    else:
+        options = find_address(to)
+        if not options:
+            return {"ok": False, "error": f"I couldn't find an email address for {to} in your mail. "
+                                          "Ask the user for the address."}
+        if len(options) > 1:
+            return {"ok": False, "error": "More than one person matches. Ask which one.",
+                    "matches": [f"{n} <{a}>" for n, a in options[:5]]}
+        name, address = options[0]
+    _draft = {"to_name": name, "to": address, "subject": subject.strip(), "body": body.strip(),
+              "thread_id": thread_id, "in_reply_to": in_reply_to, "at": time.time(),
+              "status": "draft"}
+    return {"ok": True, "draft": {k: _draft[k] for k in ("to_name", "to", "subject", "body")},
+            "next": "Read it back briefly and ask if you should send it. Only call send_email "
+                    "after the user says yes."}
+
+
+def send_email() -> dict[str, Any]:
+    """Send the email draft_email prepared, once the user has said to."""
+    global _draft
+    import email.message
+
+    d = _draft
+    if not d or d.get("status") != "draft":
+        return {"ok": False, "error": "There's no email waiting to be sent. Make one with draft_email first."}
+    if _last_user_turn <= d["at"]:
+        return {"ok": False, "error": "The user hasn't confirmed yet. Read the draft back and wait "
+                                      "for them to say send it."}
+    msg = email.message.EmailMessage()
+    from email.headerregistry import Address
+
+    name = d["to_name"] if d["to_name"] != d["to"] else ""
+    msg["To"] = Address(display_name=name, addr_spec=d["to"])
+    msg["Subject"] = d["subject"]
+    if d["in_reply_to"]:
+        msg["In-Reply-To"] = d["in_reply_to"]
+        msg["References"] = d["in_reply_to"]
+    msg.set_content(d["body"])
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+    payload: dict[str, Any] = {"raw": raw}
+    if d["thread_id"]:
+        payload["threadId"] = d["thread_id"]
+    _service("gmail", "v1").users().messages().send(userId="me", body=payload).execute()
+    d["status"] = "sent"
+    return {"ok": True, "sent_to": f'{d["to_name"]} <{d["to"]}>', "subject": d["subject"]}
+
+
+def cancel_email() -> str:
+    global _draft
+    if _draft and _draft.get("status") == "draft":
+        _draft["status"] = "cancelled"
+        return "Cancelled. Nothing was sent."
+    return "There was no email waiting."
+
+
+def current_draft() -> dict[str, Any] | None:
+    return dict(_draft) if _draft else None
 
 
 def unread_count() -> int:

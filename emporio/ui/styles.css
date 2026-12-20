@@ -200,6 +200,16 @@ html, body {
 .row.link:hover { background: rgba(255, 255, 255, 0.06); }
 .row.link:hover .a { color: var(--gold); }
 .row.overdue .due { color: var(--danger); }
+.row.unread .a { font-weight: 600; }
+.row.unread .a::before { content: "● "; color: var(--gold); font-size: 9px; vertical-align: 2px; }
+/* Email panel: the draft he wrote, before and after sending */
+.mail-draft { max-width: 640px; margin: 0 auto; display: grid; gap: 10px; }
+.mail-draft .field { font-size: 13px; color: var(--muted); }
+.mail-draft .field b { color: var(--text); font-weight: 500; }
+.mail-draft .body { white-space: pre-wrap; font-size: 15px; line-height: 1.55; color: var(--text);
+  padding: 16px 18px; border: 1px solid rgba(var(--accent-rgb), 0.15); border-radius: 12px; }
+.mail-draft .hint { font-size: 13px; color: var(--gold); }
+.mail-draft.sent .hint { color: var(--muted); }
 
 /* ---------- center ---------- */
 .center {

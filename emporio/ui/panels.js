@@ -212,12 +212,35 @@
     body.appendChild(grid);
   }
 
+  // An email he wrote for you: shown before it's sent, and once it's sent.
+  function renderEmail(d) {
+    const sent = d.status === "sent";
+    $("panelTitle").textContent = sent ? "Email sent" : "New email";
+    $("panelSub").textContent = sent ? "" : "Not sent yet";
+    const body = $("panelBody");
+    body.replaceChildren();
+    const box = el("div", "mail-draft" + (sent ? " sent" : ""));
+    const to = el("div", "field");
+    to.appendChild(document.createTextNode("To "));
+    to.appendChild(el("b", null, d.to_name && d.to_name !== d.to ? `${d.to_name} <${d.to}>` : d.to || ""));
+    box.appendChild(to);
+    const subj = el("div", "field");
+    subj.appendChild(document.createTextNode("Subject "));
+    subj.appendChild(el("b", null, d.subject || "(no subject)"));
+    box.appendChild(subj);
+    box.appendChild(el("div", "body", d.body || ""));
+    box.appendChild(el("div", "hint", sent ? "Sent from your Gmail." :
+      "Say “send it” to send, or tell me what to change."));
+    body.appendChild(box);
+  }
+
   // ------------------------------------------------------------- public
   function open(panel, data) {
     current = panel;
     lastData = data;
     if (panel === "investments") renderInvestments(data || {});
     else if (panel === "projects") renderProjects(data || {});
+    else if (panel === "email") renderEmail(data || {});
     layer.classList.add("open");
     layer.setAttribute("aria-hidden", "false");
   }
