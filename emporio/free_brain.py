@@ -121,7 +121,7 @@ _TROUBLE = ("couldn't", "can't", "cannot", "isn't", "no app", "nothing", "error"
 _ES_MEDIA = {"next": "Siguiente.", "previous": "La anterior.", "stop": "En pausa.",
              "volume_up": "Subiendo.", "volume_down": "Bajando.", "mute": "Hecho.",
              "play_pause": "Hecho."}
-_ES_THEME = {"gold": "Modo dorado.", "midnight": "Modo medianoche.", "space": "Modo espacio.",
+_ES_THEME = {"gold": "Modo dorado.", "midnight": "Modo medianoche.", "silver": "Modo plata.", "space": "Modo espacio.",
              "crimson": "Modo carmesí.", "music": "Modo música."}
 
 
@@ -159,7 +159,7 @@ def confirmation(name: str, args: dict[str, Any], output: str, spanish: bool) ->
 _EN_MEDIA = {"next": "Next one.", "previous": "Going back.", "stop": "Paused.",
              "volume_up": "Turning it up.", "volume_down": "Turning it down.", "mute": "Muted.",
              "play_pause": "Done."}
-_EN_THEME = {"gold": "Gold mode.", "midnight": "Midnight mode.", "space": "Space mode.",
+_EN_THEME = {"gold": "Gold mode.", "midnight": "Midnight mode.", "silver": "Silver mode.", "space": "Space mode.",
              "crimson": "Crimson mode.", "music": "Music mode."}
 # Said while a tool that looks something up is working, so he isn't silent meanwhile.
 _LOOKING = {

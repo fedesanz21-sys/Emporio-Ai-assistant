@@ -22,7 +22,7 @@ log = logging.getLogger("emporio.core")
 
 _WIDGET_REFRESH_S = 5 * 60
 _WEATHER_REFRESH_S = 20 * 60
-THEMES = ("gold", "midnight", "space", "crimson", "music")
+THEMES = ("gold", "midnight", "silver", "space", "crimson", "music")
 _MUSIC_POLL_S = 2.0
 
 # Startup lines by time of day. {u} is the user's name.

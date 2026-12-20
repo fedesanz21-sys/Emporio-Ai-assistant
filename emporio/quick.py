@@ -125,6 +125,7 @@ def _media(cmd: str) -> Quick | None:
 _THEME_WORDS = {
     "gold": "gold", "golden": "gold", "dorado": "gold", "oro": "gold",
     "midnight": "midnight", "medianoche": "midnight", "dark": "midnight", "black": "midnight",
+    "silver": "silver", "plata": "silver", "plateado": "silver", "plateada": "silver",
     "space": "space", "espacio": "space", "espacial": "space", "stars": "space", "estrellas": "space",
     "crimson": "crimson", "red": "crimson", "rojo": "crimson", "roja": "crimson", "carmesi": "crimson",
     "music": "music", "musica": "music", "spotify": "music", "song": "music", "cancion": "music",
@@ -134,6 +135,7 @@ _THEME_NEEDS_MODE = {"music", "musica", "spotify", "song", "cancion"}
 _THEME_NAMES = {
     "gold": ("Gold mode.", "Modo dorado."),
     "midnight": ("Midnight mode.", "Modo medianoche."),
+    "silver": ("Silver mode.", "Modo plata."),
     "space": ("Space mode.", "Modo espacio."),
     "crimson": ("Crimson mode.", "Modo carmesí."),
     "music": ("Music mode.", "Modo música."),
