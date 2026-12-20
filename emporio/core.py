@@ -98,7 +98,7 @@ class Emporio:
         self.brain = None
         self.ears = None
         # Turns Spotify / Music down while he listens and answers.
-        self.ducker = Ducker(busy=self._busy)
+        self.ducker = Ducker(busy=self._busy, answering=self._answering)
 
     # ------------------------------------------------------------- startup
 
@@ -138,6 +138,7 @@ class Emporio:
             on_name_only=self._name_only,
             music_on=self.ducker.music_on,
             on_wake=self._woken,
+            on_ignored=self.ducker.release,
         )
         self.ears.start()
         self.ears.ready.wait(timeout=600)
@@ -323,8 +324,11 @@ class Emporio:
 
     def _busy(self) -> bool:
         """You're talking, or he's still working on or saying an answer."""
-        return bool((self.ears and self.ears.talking) or self.state in {"thinking", "speaking"}
-                    or not self._jobs.empty())
+        return bool((self.ears and self.ears.talking) or self._answering())
+
+    def _answering(self) -> bool:
+        """He's working on or saying an answer."""
+        return self.state in {"thinking", "speaking"} or not self._jobs.empty()
 
     def _name_only(self) -> None:
         """He heard just his name: a short "yes?" sound, then he waits for the question."""
@@ -334,10 +338,9 @@ class Emporio:
             chime()
         self._called()
         self.ducker.duck_soon()
-        # No question after all: the music comes back when the listening window ends.
-        from .ears import _NAME_WAIT_S
-
-        self.ducker.release(after=max(settings.follow_up_seconds, _NAME_WAIT_S) + 1)
+        # No question after all: the music comes back soon. He keeps listening for the
+        # question, and turns it down again the moment you start asking.
+        self.ducker.release(after=settings.follow_up_seconds)
         self._set_state("listening")
 
     def _warm_brain(self) -> None:
