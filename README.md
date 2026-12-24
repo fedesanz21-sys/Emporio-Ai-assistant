@@ -43,6 +43,8 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 
 **Music playing?** The moment he hears his name, Spotify (or Music) turns down to a whisper, so the song's lyrics don't get mixed into what you say, and it comes back when he's done answering. `DUCK_MUSIC=false` switches this off.
 
+**He doesn't hear the Mac's own music.** Whatever this Mac plays (Spotify, YouTube, his own voice) is taken out of what the microphone picks up, so he hears "Emporio" over a loud song and lyrics don't wake him. It needs macOS 14.2 or newer, and the first time macOS asks to let Terminal record this Mac's audio: click **Allow**. The sound is only compared with the microphone's and forgotten; nothing is saved or sent. If you missed the question, turn Terminal on in System Settings > Privacy & Security > Screen & System Audio Recording, under **System Audio Recording Only**, and start him again; `check.command` tells you whether it works. Music from a phone, a TV or another speaker he can't take out.
+
 When new homework shows up in Classroom or a new important email arrives, it shows on screen and he stays quiet. `SPEAK_ALERTS=true` makes him say it out loud too (never between 23:00 and 8:00).
 
 ## Themes
@@ -172,6 +174,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 | `QUIET_HOURS` | When he stays silent about alerts, like `23-8`. |
 | `FOCUS_PLAYLIST`, `FOCUS_THEME` | What concentrate mode plays and switches to (`Lock In` and `midnight`). |
 | `ACK_SOUND` | The short sound when he hears his name. `false` turns it off. |
+| `CANCEL_MUSIC` | Take what this Mac plays out of what he hears (`true`). |
 | `DUCK_MUSIC`, `DUCK_LEVEL` | Music turns down while he listens (`true`), to 15% of its volume (`0.15`). |
 | `EXTRA_WORDS` | Names he might misspell, like `Drake, Bad Bunny, Travis Scott`. The AI is told to expect them. |
 | `ELEVENLABS_VOICE_ID` | Another ElevenLabs voice. Empty is Brian (deep male). |

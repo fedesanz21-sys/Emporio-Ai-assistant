@@ -1,6 +1,9 @@
 """Always-on listening. Everything stays on this computer: a small detector waits for one
 word, "Emporio", and nothing else is written down, sent anywhere or answered.
 
+What the Mac itself is playing is taken out first (echo.py), so to him a loud song is
+close to a quiet room.
+
 Two threads share the work, so he is never deaf:
   - "ears" takes in the sound, looks for his name and notices when you stop talking.
     It never does anything slow.
@@ -200,7 +203,8 @@ class _Capture:
     audio: list[np.ndarray]
     kind: str  # "name": his name is in it; "question": right after just his name; "reply"
     score: float
-    music: bool
+    music: bool  # there's a song in it
+    noisy: bool  # hard to make out: the AI should listen to the recording too
     floor: float  # a sound counts as you only above this level
     began: int  # frame number
     quiet: int = 0  # frames of silence since you last spoke
@@ -265,13 +269,14 @@ class Ears:
         self.last_transcribe_s = 0.0
         self.mic_blocked = False
         self._zero_frames = 0
-        self._sound: queue.Queue[np.ndarray] = queue.Queue(maxsize=2000)
+        self._sound: queue.Queue[tuple[np.ndarray, float]] = queue.Queue(maxsize=2000)
         self._todo: queue.Queue[tuple[_Capture, int, np.ndarray]] = queue.Queue()
         self._stop = threading.Event()
         self._paused = threading.Event()  # set while he's thinking or talking
         self._open_reply = 0.0  # seconds to listen for a short answer without his name
         self._engine: Any = None
         self._wake: Any = None
+        self._remover: Any = None  # takes the Mac's own sound out of the microphone's
         self._vad: Any = None
         self._cap: _Capture | None = None
         self._n = 0  # frames heard so far
@@ -299,6 +304,8 @@ class Ears:
 
     def stop(self) -> None:
         self._stop.set()
+        if self._remover is not None:
+            self._remover.stop()
 
     # ------------------------------------------------------------- engine
 
@@ -310,6 +317,12 @@ class Ears:
 
         self._wake = wake.WakeWord()
         self._vad = wake.SpeechDetector()
+        if settings.cancel_music:
+            from .echo import SongRemover
+
+            remover = SongRemover()
+            if remover.start():
+                self._remover = remover
         self._engine = speech.load()
         if not self._engine.accurate:
             speech.upgrade_later(lambda engine: setattr(self, "_engine", engine))
@@ -317,8 +330,12 @@ class Ears:
     def _callback(self, indata, frames, time_info, status) -> None:  # audio thread
         if self.muted:
             return
+        now = time.monotonic()
+        when = time_info.inputBufferAdcTime  # the same clock, on a Mac
+        if not now - 5 < when <= now:
+            when = now - frames / SAMPLE_RATE
         try:
-            self._sound.put_nowait(indata[:, 0].copy())
+            self._sound.put_nowait((indata[:, 0].copy(), when))
         except queue.Full:
             pass
 
@@ -343,18 +360,30 @@ class Ears:
             self.on_state("listening")
             while not self._stop.is_set():
                 try:
-                    frame = self._sound.get(timeout=0.5)
+                    frame, when = self._sound.get(timeout=0.5)
                 except queue.Empty:
                     if self.muted and self._cap is not None:
                         self._drop("muted")
                     continue
                 try:
-                    self.hear(frame)
+                    self.hear(self._without_song(frame, when))
                 except Exception:
                     log.exception("Listening hiccup")
                     self._cap = None
 
     # ---------------------------------------------------------- listening
+
+    def _without_song(self, frame: np.ndarray, when: float) -> np.ndarray:
+        if self._remover is None:
+            return frame
+        try:
+            # Never fall behind: with sound piling up, don't wait for the song.
+            return self._remover.clean(frame, when, 0.1 if self._sound.qsize() < 6 else 0.0)
+        except Exception:
+            log.exception("Can't take the Mac's own sound out; listening without that")
+            remover, self._remover = self._remover, None
+            remover.stop()
+            return frame
 
     def hear(self, frame: np.ndarray) -> None:
         """One 30 ms piece of sound."""
@@ -376,7 +405,8 @@ class Ears:
             self._follow(frame, level)
         elif self._open_reply and not self._paused.is_set():
             seconds, self._open_reply = self._open_reply, 0.0
-            self._cap = _Capture([], "reply", 1.0, self._music(), self._floor(), self._n, wait=_frames(seconds))
+            self._cap = _Capture([], "reply", 1.0, self._music(), self._music(), self._floor(), self._n,
+                                 wait=_frames(seconds))
             self._vad.reset()
 
     def _heard_name(self, score: float) -> bool:
@@ -393,13 +423,21 @@ class Ears:
         if score < _NAME_MAYBE or self._n - self._name_at < _NAME_AGAIN:
             return False
         if self._paused.is_set():
-            if score < _NAME_OVER_HIMSELF:
+            # With the Mac's own sound taken out, his voice is hardly there either.
+            if score < (_NAME_SURE if self._song_gone() else _NAME_OVER_HIMSELF):
                 return False
             if self.saying_name is not None and self.saying_name():
                 return False
         return True
 
+    def _song_gone(self) -> bool:
+        """The Mac is playing something, but it has been taken out of what he hears."""
+        return self._remover is not None and self._remover.song_gone
+
     def _music(self) -> bool:
+        """Is there a song in what he hears?"""
+        if self._song_gone():
+            return False
         try:
             return bool(self.music_on and self.music_on())
         except Exception:
@@ -414,14 +452,17 @@ class Ears:
         quiet = max(0.0025, self._room * 1.4)
         if not name:
             return quiet
-        levels = [lv for _, lv, _ in self._memory]
-        said = float(np.percentile(levels[-_NAME_BACK:], 85))
-        before = levels[:-_NAME_BACK]
-        behind = float(np.median(before)) if len(before) > 20 else 0.0
+        said, behind = self._loudness()
         if self._music():
             return max(quiet, 0.25 * said)
         # Sound he can't turn down (a video, the TV): you have to be above it.
         return max(quiet, min(behind * 1.2, 0.5 * said))
+
+    def _loudness(self) -> tuple[float, float]:
+        """How loud his name just was, and what was behind it before that."""
+        levels = [lv for _, lv, _ in self._memory]
+        before = levels[:-_NAME_BACK]
+        return float(np.percentile(levels[-_NAME_BACK:], 85)), float(np.median(before)) if len(before) > 20 else 0.0
 
     def _name(self, score: float) -> None:
         self._name_at = self._n
@@ -437,7 +478,10 @@ class Ears:
         start = max(0, len(frames) - _NAME_BACK)
         if not music:
             start = min(start, self._sentence_start())
-        self._cap = _Capture(frames[start:-1], "name", score, music, self._floor(name=True), self._n)
+        said, behind = self._loudness()
+        # Even with the song taken out, a very loud one leaves something behind.
+        noisy = music or (self._song_gone() and said < 4 * behind)
+        self._cap = _Capture(frames[start:-1], "name", score, music, noisy, self._floor(name=True), self._n)
         self._cap.lead = sum(map(len, self._cap.audio))
         self.talking = True
         self.last_voice_at = time.time()
@@ -590,7 +634,7 @@ class Ears:
     def _only_name(self, cap: _Capture) -> None:
         log.info("Just his name; waiting for the question")
         wait = _NAME_WAIT_MUSIC_S if cap.music else _NAME_WAIT_S
-        self._cap = _Capture([], "question", 1.0, cap.music, cap.floor, self._n, wait=_frames(wait))
+        self._cap = _Capture([], "question", 1.0, cap.music, cap.noisy, cap.floor, self._n, wait=_frames(wait))
         self.talking = False
         if self.on_name_only:
             self._call(self.on_name_only)
@@ -600,10 +644,10 @@ class Ears:
         self.talking = False
         self.last_transcribe_s = cap.took
         log.info("Heard (to me): %s", text)
-        # The recording goes along: the AI listens to it when music was playing, or when
+        # The recording goes along: the AI listens to it when a song was in the way, or when
         # the text comes from the small model.
         self.on_heard(text, cap.language, clean_audio(np.concatenate(cap.audio)),
-                      bool(getattr(self._engine, "accurate", False)) and not cap.music)
+                      bool(getattr(self._engine, "accurate", False)) and not cap.noisy)
 
     def _drop(self, why: str) -> None:
         log.info("Not for him: %s", why)
