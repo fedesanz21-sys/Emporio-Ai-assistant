@@ -113,7 +113,7 @@ class _Clock:
             # enough to spoil the subtraction.
             self._blocks += 1
             off = when - self.at
-            pull = max(0.003, 1.0 / (self._blocks + 1))
+            pull = max(0.001, 1.0 / (self._blocks + 1))
             self.at += pull * off
             if self._blocks > 100:
                 self.rate = min(1.001, max(0.999, self.rate + pull**2 / 4 * off / seconds))
