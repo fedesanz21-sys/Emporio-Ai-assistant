@@ -1,0 +1,229 @@
+/* The Droplets layout: everything is a drop of the orb's metal.
+ *
+ * The stage is 1440 x 900 units and always fits the window: one unit is --u, and
+ * everything on it is placed in units. A .node is a drop with its centre at --x, --y and
+ * a radius of --r, plus the text next to it. Changing those three moves it smoothly, so
+ * going to Music or opening the lyrics rearranges the drops instead of redrawing the page.
+ */
+:root {
+  --u: min(100vw / 1440, 100vh / 900);
+  --glide: left 0.9s var(--ease), top 0.9s var(--ease), width 0.9s var(--ease), height 0.9s var(--ease);
+  --pool-rgb: var(--soft-rgb);
+  --small: max(12px, calc(15 * var(--u)));
+}
+.topbar { position: fixed; inset: 0 0 auto 0; }
+.layout {
+  position: fixed; z-index: 1; width: calc(1440 * var(--u)); height: calc(900 * var(--u));
+  left: calc(50vw - 720 * var(--u)); top: calc(50vh - 450 * var(--u));
+}
+.pills { display: flex; gap: 14px; }
+.pill { font-size: 13px; color: #ffb09f; }
+html.mac .pills { order: 2; }
+
+/* ---------- the drops ---------- */
+.node, .bead {
+  position: absolute; display: block; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left;
+  left: calc((var(--x) - var(--r)) * var(--u)); top: calc((var(--y) - var(--r)) * var(--u));
+  width: calc(2 * var(--r) * var(--u)); height: calc(2 * var(--r) * var(--u));
+  transition: var(--glide), opacity 0.5s ease;
+}
+button.node { cursor: pointer; outline: none; }
+.drop { border-radius: 50%; }
+.node .drop { position: absolute; inset: 0; transition: transform 0.45s var(--spring); }
+button.node:hover .drop { transform: scale(1.07); }
+button.node:active .drop { transform: scale(0.93); transition-duration: 0.1s; }
+button.node:focus-visible .drop { box-shadow: 0 0 0 3px rgb(var(--soft-rgb)); }
+.metal { position: absolute; left: -7%; top: -7%; width: 114%; height: 114%; display: block; pointer-events: none; }
+/* No WebGL: a plain shaded ball. */
+.drop:not(.live) { background: radial-gradient(circle at 36% 30%, rgb(var(--core-rgb)), rgb(var(--soft-rgb)) 30%, rgb(var(--accent-rgb)) 72%, rgb(var(--glow-rgb))); }
+
+/* What's on a drop: dark ink of the theme's color on a calm pool of its light, so the
+   reflections never cross the number. */
+.ink {
+  position: absolute; inset: 5%; display: grid; place-items: center; border-radius: 50%;
+  font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1; letter-spacing: -0.01em;
+  font-size: calc(1.12 * var(--r) * var(--u)); color: var(--btn-ink);
+  background: radial-gradient(circle, rgb(var(--pool-rgb)) 0 34%, rgba(var(--pool-rgb), 0.75) 50%, rgba(var(--pool-rgb), 0) 70%);
+}
+.ink.two { font-size: calc(0.92 * var(--r) * var(--u)); }
+.ink svg { width: 46%; height: 46%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The text next to a drop: under it unless the place says otherwise. */
+.node-txt {
+  position: absolute; top: calc(100% + 13 * var(--u)); left: 50%; width: calc(var(--tw, 300) * var(--u)); margin-left: calc(var(--tw, 300) * var(--u) / -2);
+  display: block; text-align: center; font-size: var(--small); line-height: 1.45; color: var(--muted);
+}
+.node-txt > span, .node-sub > span { display: block; }
+.node-name { font-family: var(--serif); font-size: calc(27 * var(--u)); line-height: 1.15; color: var(--gold-soft); }
+.node-sub { margin-top: calc(5 * var(--u)); }
+.strong { color: var(--text); overflow: hidden; display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.late { color: #ffa793; }
+.node.side .node-txt, #hwCard .node-txt, #chatCard .node-txt { top: 50%; left: calc(100% + 18 * var(--u)); margin-left: 0; text-align: left; transform: translateY(-50%); }
+
+html[data-theme="space"] { --pool-rgb: 204, 212, 255; }
+/* Space's sky has names and lines on it: they fade out behind the words. */
+html[data-theme="space"] :is(.node-txt, .greeting, .caption, .date, .state) { text-shadow: 0 0 5px #02030a, 0 0 9px #02030a, 0 0 14px #02030a, 0 0 20px #02030a; }
+
+/* ---------- places: Midnight, Silver and Space ---------- */
+#mailCard { --x: 352; --y: 300; --r: 70; --tw: 420; }
+#hwCard { --x: 1076; --y: 238; --r: 84; --tw: 220; }
+#weather { --x: 396; --y: 588; --r: 40; --tw: 260; }
+#chatCard { --x: 1012; --y: 606; --r: 46; --tw: 316; }
+#chatCard .node-name { display: none; }
+.chat-you { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-him { margin-top: calc(6 * var(--u)); font-size: max(13px, calc(17 * var(--u))); color: var(--text); display: -webkit-box !important; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.bead-1 { --x: 508; --y: 362; --r: 13; }
+.bead-2 { --x: 546; --y: 344; --r: 7; }
+.bead-3 { --x: 905; --y: 330; --r: 16; }
+.bead-4 { --x: 868; --y: 352; --r: 8; }
+.bead-5 { --x: 868; --y: 540; --r: 11; }
+.bead-6 { --x: 530; --y: 556; --r: 9; }
+
+.timeblock { position: absolute; left: calc(60 * var(--u)); top: calc(58 * var(--u)); }
+.time { font-family: var(--serif); font-size: calc(66 * var(--u)); line-height: 1.04; letter-spacing: -0.01em; color: var(--gold-soft); }
+.date { margin-top: calc(6 * var(--u)); font-size: var(--small); color: var(--muted); }
+
+.orb-wrap {
+  position: absolute; --x: 690; --y: 420; --s: 732; /* the orb is about a third of its box, the rest is its dust */
+  left: calc((var(--x) - var(--s) / 2) * var(--u)); top: calc((var(--y) - var(--s) / 2) * var(--u));
+  width: calc(var(--s) * var(--u)); height: calc(var(--s) * var(--u)); transition: var(--glide); pointer-events: none;
+}
+.state { position: absolute; left: calc(390 * var(--u)); top: calc(594 * var(--u)); width: calc(600 * var(--u)); text-align: center; font-size: var(--small); color: var(--gold-soft); }
+.greeting, .caption {
+  position: absolute; left: calc(390 * var(--u)); width: calc(600 * var(--u)); margin: 0; text-align: center;
+  font-family: var(--serif); font-size: calc(37 * var(--u)); line-height: 1.12; color: var(--gold-soft); transition: opacity 0.5s ease, transform 0.5s var(--ease);
+}
+.greeting { top: calc(712 * var(--u)); }
+/* His answer takes the greeting's place while he talks, then stays next to the Chat drop. */
+.caption {
+  bottom: calc(118 * var(--u)); font-size: calc(28 * var(--u)); line-height: 1.24; color: var(--text); text-wrap: balance;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  opacity: 0; transform: translateY(8px); pointer-events: none;
+}
+.caption.long { font-family: var(--sans); font-size: max(13px, calc(18 * var(--u))); line-height: 1.4; text-wrap: pretty; -webkit-line-clamp: 5; }
+.caption.show { opacity: 1; transform: none; }
+html[data-answer] #weather, html[data-answer] .greeting, html[data-answer] #chatCard .chat-you, html[data-answer] #chatCard .chat-him { opacity: 0; }
+.chat-you, .chat-him { transition: opacity 0.5s ease; }
+
+/* ---------- typing, mic, stop, theme ---------- */
+.composer {
+  position: absolute; left: calc(400 * var(--u)); top: calc(800 * var(--u)); width: calc(580 * var(--u)); height: max(40px, calc(52 * var(--u))); z-index: 4;
+  display: flex; align-items: center; gap: 2px; padding: 0 6px 0 calc(22 * var(--u)); border-radius: 999px;
+  background: rgba(var(--soft-rgb), 0.09); box-shadow: inset 0 0 0 1px rgba(var(--soft-rgb), 0.12); transition: var(--glide), background 0.6s, box-shadow 0.3s;
+}
+.composer:focus-within { box-shadow: inset 0 0 0 1px rgba(var(--soft-rgb), 0.4); }
+.composer input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: max(13px, calc(15 * var(--u))); user-select: text; }
+.composer input::placeholder { color: var(--muted); }
+.tool {
+  position: relative; width: max(32px, calc(42 * var(--u))); height: max(32px, calc(42 * var(--u))); flex: none; border: 0; border-radius: 50%;
+  background: transparent; color: rgb(var(--soft-rgb)); cursor: pointer; display: grid; place-items: center; transition: background 0.2s, color 0.2s, transform 0.25s var(--ease);
+}
+.tool svg { width: max(17px, calc(20 * var(--u))); height: max(17px, calc(20 * var(--u))); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tool:hover { background: rgba(var(--soft-rgb), 0.14); }
+.tool:active { transform: scale(0.92); }
+.tool.send { background: rgb(var(--soft-rgb)); color: var(--btn-ink); }
+.tool.send:hover { background: rgb(var(--core-rgb)); }
+.tool .slash { opacity: 0; }
+#muteBtn.active { color: #ffa793; }
+#muteBtn.active .slash { opacity: 1; }
+.theme-wrap { position: relative; }
+
+/* ---------- the whole conversation, from the Chat drop ---------- */
+.convo {
+  position: fixed; top: 60px; right: 20px; bottom: 20px; width: min(400px, calc(100vw - 40px)); z-index: 12;
+  display: flex; flex-direction: column; padding: 18px 10px 8px 20px; border-radius: 26px;
+  background: rgb(13, 13, 17); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(var(--soft-rgb), 0.12);
+  opacity: 0; visibility: hidden; transform: translateX(24px) scale(0.98); transform-origin: right bottom;
+  transition: opacity 0.3s ease, transform 0.45s var(--ease), visibility 0s 0.45s;
+}
+.convo.open { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.convo-head { display: flex; align-items: center; justify-content: space-between; padding-right: 8px; margin-bottom: 12px; }
+.convo-title { font-family: var(--serif); font-size: 26px; color: var(--gold-soft); }
+.messages { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 12px 0; display: flex; flex-direction: column; gap: 14px; user-select: text; }
+.messages::-webkit-scrollbar { width: 5px; }
+.messages::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
+.msg { display: grid; gap: 3px; }
+.msg .who { font-size: 12px; color: var(--muted); }
+.msg .text { font-size: 15px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.msg.assistant .text { color: rgb(var(--soft-rgb)); font-weight: 500; }
+.msg.tool .text { font-size: 13px; color: var(--muted); }
+
+/* ---------- places: Music ---------- */
+#saverCard, .music-bar { display: none; }
+html[data-theme="music"] #saverCard { display: block; }
+html[data-theme="music"] .music-bar { display: flex; }
+html[data-theme="music"] .greeting, html[data-theme="music"] #weather { display: none; }
+html[data-theme="music"] .orb-wrap { --x: 660; --y: 430; --s: 500; }
+/* The record is the box; the orb's own box is wider, for its dust. */
+html[data-theme="music"] #orb, html[data-theme="music"] #orb3d { position: absolute; z-index: 1; inset: auto; left: -10%; top: -10%; width: 120%; height: 120%; transition: var(--glide); }
+html[data-theme="music"][data-mlayout="card"] #orb, html[data-theme="music"][data-mlayout="card"] #orb3d { left: 13%; top: 51%; width: 74%; height: 74%; }
+html[data-theme="music"] #mailCard { --x: 270; --y: 262; --r: 42; --tw: 120; }
+html[data-theme="music"] #hwCard { --x: 326; --y: 370; --r: 36; --tw: 120; }
+html[data-theme="music"] #chatCard { --x: 322; --y: 482; --r: 33; --tw: 120; }
+html[data-theme="music"] .node-sub, html[data-theme="music"] .chat-you, html[data-theme="music"] .chat-him { display: none !important; }
+html[data-theme="music"] #chatCard .node-name { display: block; }
+html[data-theme="music"] .node-name { font-family: var(--sans); font-size: var(--small); color: rgba(255, 255, 255, 0.86); }
+html[data-theme="music"] #mailCard .node-txt, html[data-theme="music"] #hwCard .node-txt, html[data-theme="music"] #chatCard .node-txt {
+  top: 50%; left: auto; right: calc(100% + 16 * var(--u)); margin: 0; text-align: right; transform: translateY(-50%);
+}
+#saverCard { --x: 330; --y: 664; --r: 54; --tw: 160; }
+#prevDrop { --x: 1010; --y: 300; --r: 46; }
+#playDrop { --x: 1066; --y: 424; --r: 63; }
+#nextDrop { --x: 1010; --y: 552; --r: 46; }
+#playDrop .ink svg { width: 52%; height: 52%; }
+#playDrop .mp-ico svg, #prevDrop .mp-ico svg, #nextDrop .mp-ico svg { width: 50%; height: 50%; }
+html[data-theme="music"] .bead-1 { --x: 398; --y: 300; --r: 9; }
+html[data-theme="music"] .bead-2 { --x: 402; --y: 612; --r: 10; }
+html[data-theme="music"] .bead-3 { --x: 956; --y: 372; --r: 10; }
+html[data-theme="music"] .bead-4 { --x: 972; --y: 486; --r: 8; }
+html[data-theme="music"] .bead-5 { --x: 1080; --y: 338; --r: 6; }
+html[data-theme="music"] .bead-6 { --x: 376; --y: 578; --r: 5; }
+.music-head, .now-line, .modes, .music-bar { position: absolute; transition: var(--glide), opacity 0.42s ease; }
+.music-head { left: calc(1160 * var(--u)); bottom: calc(566 * var(--u)); width: calc(262 * var(--u)); }
+.now-line { left: calc(1160 * var(--u)); top: calc(378 * var(--u)); width: calc(250 * var(--u)); }
+.modes { left: calc(1154 * var(--u)); top: calc(600 * var(--u)); }
+.music-bar { left: calc(410 * var(--u)); top: calc(716 * var(--u)); width: calc(500 * var(--u)); }
+html[data-theme="music"] .composer { left: calc(370 * var(--u)); background: rgba(0, 0, 0, 0.24); }
+html[data-theme="music"] .state { left: calc(360 * var(--u)); top: calc(762 * var(--u)); }
+html[data-theme="music"] .caption { left: calc(400 * var(--u)); width: calc(530 * var(--u)); bottom: calc(112 * var(--u)); font-size: calc(26 * var(--u)); color: #fff; -webkit-line-clamp: 3; }
+html[data-theme="music"] .caption.long { font-size: max(13px, calc(16.5 * var(--u))); line-height: 1.36; -webkit-line-clamp: 5; }
+html[data-theme="music"][data-answer] .music-bar, html[data-theme="music"][data-answer] .state { opacity: 0; pointer-events: none; }
+.state { transition: opacity 0.4s ease; }
+
+/* Music with all the lyrics: the record steps to the left and the words take the right. */
+.lyrics { position: absolute; left: calc(880 * var(--u)); top: calc(190 * var(--u)); width: calc(510 * var(--u)); height: calc(560 * var(--u)); }
+.saver-right .lyrics { position: relative; left: auto; top: auto; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .orb-wrap { --x: 450; --y: 420; --s: 430; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #mailCard { --x: 120; --y: 268; --r: 38; --tw: 130; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #hwCard { --x: 120; --y: 396; --r: 38; --tw: 130; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #chatCard { --x: 120; --y: 524; --r: 38; --tw: 130; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #saverCard { --x: 120; --y: 664; --r: 48; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #mailCard .node-txt, html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #hwCard .node-txt, html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #chatCard .node-txt { top: calc(100% + 8 * var(--u)); right: auto; left: 50%; margin-left: calc(-65 * var(--u)); text-align: center; transform: none; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #prevDrop { --x: 744; --y: 306; --r: 40; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #playDrop { --x: 782; --y: 420; --r: 54; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) #nextDrop { --x: 744; --y: 534; --r: 40; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .bead-1 { --x: 214; --y: 330; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .bead-2 { --x: 222; --y: 560; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .bead-3 { --x: 690; --y: 372; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .bead-4 { --x: 700; --y: 476; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .bead-5 { --x: 804; --y: 344; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .bead-6 { --x: 200; --y: 596; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .music-head { left: calc(880 * var(--u)); bottom: calc(730 * var(--u)); width: calc(510 * var(--u)); }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .now-line { opacity: 0; pointer-events: none; left: calc(880 * var(--u)); }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .modes { left: calc(1230 * var(--u)); top: calc(803 * var(--u)); }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .music-bar { left: calc(235 * var(--u)); width: calc(430 * var(--u)); top: calc(690 * var(--u)); }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .composer { left: calc(560 * var(--u)); }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .state { left: calc(150 * var(--u)); top: calc(740 * var(--u)); }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .caption { left: calc(880 * var(--u)); width: calc(510 * var(--u)); bottom: auto; top: calc(300 * var(--u)); text-align: left; font-size: calc(36 * var(--u)); -webkit-line-clamp: 7; }
+html[data-theme="music"][data-mview="lyrics"]:not([data-msaver]) .caption.long { font-size: calc(22 * var(--u)); -webkit-line-clamp: 12; }
+html[data-theme="music"][data-mview="lyrics"][data-answer] .music-bar { opacity: 1; pointer-events: auto; }
+
+/* The screensavers. */
+html[data-theme="music"][data-msaver="1"] .orb-wrap { --x: 755; --y: 430; --s: 336; }
+html[data-theme="music"][data-msaver="1"][data-mlyrics="1"] .orb-wrap { --x: 715; --s: 270; }
+html[data-theme="music"][data-msaver="1"][data-mstyle="clock"] .orb-wrap { --x: 720; --y: 396; --s: 262; }
+html[data-theme="music"][data-msaver="1"] .state { left: calc(420 * var(--u)); top: calc(850 * var(--u)); }
+html[data-theme="music"][data-msaver="1"] .caption { left: calc(580 * var(--u)); width: calc(350 * var(--u)); bottom: calc(60 * var(--u)); -webkit-line-clamp: 6; font-size: calc(22 * var(--u)); }
+html[data-theme="music"][data-msaver="1"][data-mstyle="clock"] .caption { left: calc(430 * var(--u)); width: calc(580 * var(--u)); bottom: calc(108 * var(--u)); -webkit-line-clamp: 4; }
+
+@media (prefers-reduced-motion: reduce) { .node, .bead, .orb-wrap, .composer, .caption { transition: none !important; } }

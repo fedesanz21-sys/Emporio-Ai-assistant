@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Gloock&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="/ui/emporio.ico">
   <link rel="stylesheet" href="/ui/styles.css">
+  <link rel="stylesheet" href="/ui/layout.css">
   <link rel="stylesheet" href="/ui/music.css">
 </head>
 <body>
@@ -21,93 +22,80 @@
   <div class="chart-tip" id="chartTip"></div>
 
   <header class="topbar pywebview-drag-region">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">EMPORIO</span>
-    </div>
-    <div class="top-right">
-      <div class="pills" id="pills"></div>
-      <div class="win-controls" id="winControls" hidden>
-        <button class="win-btn" data-win="minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-        <button class="win-btn" data-win="toggle_maximize" aria-label="Maximize"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg></button>
-        <button class="win-btn close" data-win="close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
-      </div>
+    <div class="pills" id="pills"></div>
+    <div class="win-controls" id="winControls" hidden>
+      <button class="win-btn" data-win="minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button class="win-btn" data-win="toggle_maximize" aria-label="Maximize"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg></button>
+      <button class="win-btn close" data-win="close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
     </div>
   </header>
 
-  <main class="layout">
-    <aside class="left">
-      <section class="timeblock">
-        <div class="time" id="time">--:--</div>
-        <div class="date" id="date"></div>
-        <div class="greeting" id="greeting"></div>
-        <div class="weather" id="weather"></div>
-      </section>
-
-      <section class="card tap" id="mailCard" role="button" tabindex="0" aria-label="Open Gmail">
-        <div class="card-head">
-          <span class="card-title">Gmail</span>
-          <span class="card-meta" id="mailMeta"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </div>
-        <div class="card-body" id="mailBody"><div class="placeholder">Connecting…</div></div>
-      </section>
-
-      <section class="card tap" id="hwCard" role="button" tabindex="0" aria-label="Open Classroom">
-        <div class="card-head">
-          <span class="card-title">Classroom</span>
-          <span class="card-meta" id="hwMeta"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>
-        </div>
-        <div class="card-body" id="hwBody"><div class="placeholder">Connecting…</div></div>
-      </section>
-    </aside>
+  <!-- One stage of 1440 x 900 units that scales with the window (layout.css). Every
+       .node is a drop of the orb's metal; drops.js draws them and adds the little ones. -->
+  <main class="layout" id="stage">
+    <section class="timeblock">
+      <div class="time" id="time">--:--</div>
+      <div class="date" id="date"></div>
+    </section>
 
     <section class="center">
       <div class="orb-wrap">
         <canvas id="orb" aria-hidden="true"></canvas>
       </div>
       <div class="state" id="stateLabel">Starting up</div>
+      <div class="greeting" id="greeting"></div>
       <p class="caption" id="caption"></p>
     </section>
 
-    <aside class="right">
-      <div class="card convo">
-        <div class="card-head">
-          <span class="card-title">Conversation</span>
+    <button class="node" id="mailCard" type="button" aria-label="Open Gmail">
+      <span class="drop" data-seed="7"><b class="ink" id="mailNum"></b></span>
+      <span class="node-txt"><span class="node-name">Gmail</span><span class="node-sub" id="mailSub"></span></span>
+    </button>
+    <button class="node" id="hwCard" type="button" aria-label="Open Classroom">
+      <span class="drop" data-seed="11"><b class="ink" id="hwNum"></b></span>
+      <span class="node-txt"><span class="node-name">Classroom</span><span class="node-sub" id="hwSub"></span></span>
+    </button>
+    <div class="node" id="weather" hidden>
+      <span class="drop" data-seed="9"><b class="ink" id="wxNum"></b></span>
+      <span class="node-txt"><span class="node-sub" id="wxSub"></span></span>
+    </div>
+    <button class="node" id="chatCard" type="button" aria-label="Open the conversation" aria-expanded="false">
+      <span class="drop" data-seed="5"><b class="ink"><svg viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/></svg></b></span>
+      <span class="node-txt"><span class="node-name">Chat</span><span class="chat-you" id="chatYou"></span><span class="chat-him" id="chatHim"></span></span>
+    </button>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <input id="input" type="text" placeholder="Type to Emporio…" maxlength="2000">
+      <button type="button" class="tool" id="muteBtn" title="Mute the microphone" aria-label="Mute the microphone" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4.5 4l15 16"/></svg>
+      </button>
+      <button type="button" class="tool" id="stopBtn" title="Stop talking" aria-label="Stop talking">
+        <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
+      </button>
+      <div class="theme-wrap">
+        <button type="button" class="tool" id="themeBtn" title="Change the look" aria-label="Change the look" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <div class="theme-pop" id="themePop" role="menu">
+          <button type="button" class="theme-opt" data-theme-opt="music" role="menuitem"><span class="swatch music"></span><span>Music<small>Your Spotify song: cover, colors, lyrics</small></span></button>
+          <button type="button" class="theme-opt" data-theme-opt="midnight" role="menuitem"><span class="swatch midnight"></span><span>Midnight<small>All black, blue glow</small></span></button>
+          <button type="button" class="theme-opt" data-theme-opt="silver" role="menuitem"><span class="swatch silver"></span><span>Silver<small>All black, galaxies, silver</small></span></button>
+          <button type="button" class="theme-opt" data-theme-opt="space" role="menuitem"><span class="swatch space"></span><span>Space<small>Tonight’s live sky</small></span></button>
         </div>
-        <div class="messages" id="messages"></div>
       </div>
-      <form class="composer" id="composer" autocomplete="off">
-        <input id="input" type="text" placeholder="Type to Emporio…" maxlength="2000">
-        <button type="submit" class="icon-btn" aria-label="Send" title="Send">
-          <svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-        </button>
-      </form>
-      <div class="controls">
-        <button class="ctl" id="muteBtn" title="Mute the microphone">
-          <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-          <span>Mic on</span>
-        </button>
-        <button class="ctl" id="stopBtn" title="Stop talking">
-          <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
-          <span>Stop</span>
-        </button>
-        <div class="theme-wrap">
-          <button class="ctl" id="themeBtn" title="Change the look" aria-haspopup="true" aria-expanded="false">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none" opacity=".45"/></svg>
-            <span>Theme</span>
-          </button>
-          <div class="theme-pop" id="themePop" role="menu">
-            <button class="theme-opt" data-theme-opt="music" role="menuitem"><span class="swatch music"></span><span>Music<small>Your Spotify song: cover, colors, lyrics</small></span></button>
-            <button class="theme-opt" data-theme-opt="midnight" role="menuitem"><span class="swatch midnight"></span><span>Midnight<small>All black, blue glow</small></span></button>
-            <button class="theme-opt" data-theme-opt="silver" role="menuitem"><span class="swatch silver"></span><span>Silver<small>All black, galaxies, silver</small></span></button>
-            <button class="theme-opt" data-theme-opt="space" role="menuitem"><span class="swatch space"></span><span>Space<small>Tonight’s live sky</small></span></button>
-          </div>
-        </div>
-      </div>
-    </aside>
+      <button type="submit" class="tool send" title="Send" aria-label="Send">
+        <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+    </form>
   </main>
+
+  <aside class="convo" id="convo" aria-label="Conversation" aria-hidden="true">
+    <div class="convo-head">
+      <span class="convo-title">Conversation</span>
+      <button class="panel-close" id="convoClose" type="button" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
+    </div>
+    <div class="messages" id="messages"></div>
+  </aside>
 
   <div class="panel-layer" id="panelLayer" aria-hidden="true">
     <div class="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
@@ -125,6 +113,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/ui/orb.js"></script>
   <script type="module" src="/ui/orb3d.js"></script>
+  <script type="module" src="/ui/drops.js"></script>
   <script src="/ui/skyfacts.js"></script>
   <script src="/ui/sky.js"></script>
   <script src="/ui/silver.js"></script>

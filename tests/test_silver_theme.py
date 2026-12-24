@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -42,3 +43,15 @@ def test_type_is_one_solid_color():
     css = (UI / "styles.css").read_text(encoding="utf-8")
     tail = css[css.index("Type: Gloock"):]
     assert '--serif: "Gloock"' in tail and "-webkit-text-fill-color: currentColor" in tail
+
+
+def test_droplets_layout_has_every_place_and_file():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    for node in ("mailCard", "hwCard", "weather", "chatCard", "messages", "composer", "muteBtn", "stopBtn", "themeBtn"):
+        assert f'id="{node}"' in html, node
+    assert '/ui/layout.css' in html and '/ui/drops.js' in html
+    for f in ("layout.css", "drops.js", "metal.js"):
+        assert (UI / f).is_file(), f
+    # Everything the script looks up by id is on the page.
+    ids = set(re.findall(r'\$\("(\w+)"\)', (UI / "app.js").read_text(encoding="utf-8")))
+    assert ids and all(f'id="{i}"' in html for i in ids), [i for i in ids if f'id="{i}"' not in html]

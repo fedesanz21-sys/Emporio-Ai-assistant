@@ -11,7 +11,7 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | "Emporio, what new messages do I have?" | He sums up your unread Gmail. |
 | "Emporio, read me the one from my teacher." | He reads that email. |
 | "Emporio, do I have any homework today?" | He checks Google Classroom and says what's due. |
-| "Emporio, check my Classroom." | He reads your Classroom (4º ESO classes) and fills the Classroom card with clickable tasks. |
+| "Emporio, check my Classroom." | He reads your Classroom (4º ESO classes) and fills in the Classroom drop: how much is left and what's next. |
 | "Emporio, what did my teacher post?" | He reads the latest posts in your Classroom class streams. |
 | "Emporio, email Ana that I'll be late." | He writes it, shows it on screen and reads it back. Say "send it" and it goes from your Gmail. Nothing is sent before you say so. |
 | "Emporio, connect my Gmail." | He sets up Gmail and Classroom, or signs you in again. |
@@ -46,11 +46,11 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 When new homework shows up in Classroom or a new important email arrives, it shows on screen and he stays quiet. `SPEAK_ALERTS=true` makes him say it out loud too (never between 23:00 and 8:00).
 
 ## Themes
-Click **Theme** at the bottom right (or ask him):
-- **Music** (the default): the song playing on Spotify becomes the theme. The background is the cover itself, very soft and slowly turning, and the orb, clock, buttons and cards take its colors. Two buttons on the left pick the model: **Vinyl** (the cover as a spinning record with the orb in its middle) and **Album** (the cover melting into the background with the orb under it).
-  - **Lyrics**: one button in the player bar, on or off. The words fill the middle of the screen with the line being sung lit up. Click a line to jump to it. You can also say "show the lyrics" or "hide the lyrics".
-  - **Screensaver**: the big button on the left leaves only the song: cover, orb, clock and player, plus the lyrics if they're on. It also starts by itself after a minute without using Emporio while a song is on. Say "Emporio" or click the background to come back. The pin in the corner keeps it on while he answers.
-  - The player bar has previous, play/pause and next, and a bar you can click or drag. With `connect_spotify` done, the next song's cover and lyrics are loaded ahead of time, so skipping changes the screen right away.
+Everything on screen is a drop of the orb's metal, in the color of the theme: **Gmail** and **Classroom** with their count, the weather, and **Chat** with the last thing said (click it for the whole conversation). Click the half-moon in the typing bar to change the theme (or ask him):
+- **Music** (the default): the song playing on Spotify becomes the theme. The background is the cover itself, very soft and slowly turning, and the orb, the drops and the clock take its colors. Back, pause and next are drops on the right of the cover, next to the song's name and the line being sung. Two small buttons pick the model: **Vinyl** (the cover as a spinning record with the orb in its middle) and **Album** (the cover melting into the background with the orb under it).
+  - **Lyrics**: the button next to those two. The record steps aside and all the words fill the right side, with the line being sung lit up. Click a line to jump to it. You can also say "show the lyrics" or "hide the lyrics".
+  - **Screensaver**: the big drop on the left leaves only the song. It has two styles, and the button in its bottom left corner switches between them: **Album cover** (cover, orb, clock and player) and **Big clock** (the hour across the whole screen, filled with the cover's own picture). Both can show the lyrics. It also starts by itself after a minute without using Emporio while a song is on. Say "Emporio" or click the background to come back. The pin in the corner keeps it on while he answers.
+  - Click or drag the bar under the cover to move through the song. With `connect_spotify` done, the next song's cover and lyrics are loaded ahead of time, so skipping changes the screen right away.
   - It reads the Spotify app on your Mac directly (no sign-in needed). Lyrics come from LRCLIB, a free lyrics library, so a few songs may have none.
 - **Midnight**: all black with a blue orb.
 - **Silver**: all black, with a galaxy and a silver orb.
@@ -89,7 +89,7 @@ Say **"Emporio, connect my Gmail"** (or double-click **`connect_google.command`*
 Then ask: "Emporio, check my email", "any homework this week?", "what did my Math teacher post?". If the sign-in ever expires, just say "Emporio, connect my Gmail" again.
 
 #### Classroom on a school account
-**Easiest: "Emporio, check my Classroom"** (or just "Emporio, Classroom"). The first time, a Chrome window opens on Classroom: sign in with your school account there, once. Then say it again. From then on Emporio reads Classroom in that Chrome without showing it (no window), takes only your classes whose name has **4º ESO** in it, and fills the Classroom card on the right: the task, the class, when it's due. Click a task to open it in Classroom. He also says what's due, and refreshes the card by himself every 45 minutes or so. It needs Google Chrome. To read other classes, set `CLASSROOM_CLASSES` in `.env` (for example `CLASSROOM_CLASSES=1º Bachillerato`, or empty for all).
+**Easiest: "Emporio, check my Classroom"** (or just "Emporio, Classroom"). The first time, a Chrome window opens on Classroom: sign in with your school account there, once. Then say it again. From then on Emporio reads Classroom in that Chrome without showing it (no window), takes only your classes whose name has **4º ESO** in it, and fills in the Classroom drop: the task, the class, when it's due. Click a task to open it in Classroom. He also says what's due, and refreshes the card by himself every 45 minutes or so. It needs Google Chrome. To read other classes, set `CLASSROOM_CLASSES` in `.env` (for example `CLASSROOM_CLASSES=1º Bachillerato`, or empty for all).
 
 **Or, if your school lets you forward email:**
 Most schools block outside apps from Classroom's API ("Acceso bloqueado: el administrador de tu institución debe revisar Emporio", error `access_not_configured`). No problem: Classroom emails every new assignment, post and reminder to your school Gmail. Send those to your personal Gmail and Emporio reads your homework from them.

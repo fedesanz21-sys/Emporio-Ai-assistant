@@ -70,32 +70,15 @@
   }
 
   // ---------- weather ----------
-  const WX_ICONS = {
-    clear: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/>',
-    night: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
-    partly: '<path d="M8.5 6.2a4 4 0 0 1 6.9 2"/><path d="M6 3.6v1.4M2.6 8.5H4M3.6 4.5l1 1"/><path d="M7 19.5h10a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 7 19.5z"/>',
-    cloud: '<path d="M6.5 18.5h11a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.3A3.4 3.4 0 0 0 6.5 18.5z"/>',
-    rain: '<path d="M6.5 14.5h11a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.3A3.4 3.4 0 0 0 6.5 14.5z"/><path d="M8 17.5l-1 2.5M12 17.5l-1 2.5M16 17.5l-1 2.5"/>',
-    snow: '<path d="M6.5 14.5h11a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.3A3.4 3.4 0 0 0 6.5 14.5z"/><path d="M8 18.5h.01M12 20h.01M16 18.5h.01"/>',
-    storm: '<path d="M6.5 14.5h11a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.3A3.4 3.4 0 0 0 6.5 14.5z"/><path d="M12.5 15.5l-2 3.5h3l-2 3"/>',
-    fog: '<path d="M4 9h16M6 13h12M4 17h16"/>',
-  };
   function renderWeather(w) {
     const box = $("weather");
-    box.replaceChildren();
-    if (!w || !w.now) return;
+    box.hidden = !w || !w.now;
+    if (box.hidden) return;
     const n = w.now, today = (w.days || [])[0] || {};
-    const iconKey = !n.is_day && (n.icon === "clear" || n.icon === "partly") ? "night" : n.icon;
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.innerHTML = WX_ICONS[iconKey] || WX_ICONS.cloud;
-    box.appendChild(svg);
-    box.appendChild(el("span", "w-temp", `${n.temp}°`));
-    const d = el("span", "w-desc");
-    d.appendChild(el("b", null, `${n.summary} · ${w.city}`));
-    const rain = today.rain_chance != null && today.rain_chance >= 30 ? ` · ${today.rain_chance}% rain` : "";
-    d.appendChild(el("span", null, today.max != null ? `High ${today.max}° · Low ${today.min}°${rain}` : `Feels like ${n.feels_like}°`));
-    box.appendChild(d);
+    $("wxNum").textContent = `${n.temp}°`;
+    const rain = today.rain_chance != null && today.rain_chance >= 30 ? `${today.rain_chance}% rain` : "";
+    $("wxSub").replaceChildren(el("span", "strong", `${n.summary} in ${w.city}`),
+      document.createTextNode(today.max != null ? [`${today.max}° / ${today.min}°`, rain].filter(Boolean).join(", ") : `Feels like ${n.feels_like}°`));
   }
 
   // ---------- clock ----------
@@ -133,10 +116,10 @@
     const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const diff = Math.round((day(due) - day(now)) / 86400000);
     const hm = due.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-    if (diff < 0) return diff === -1 ? "Overdue · yesterday" : `Overdue · ${-diff} days`;
-    if (diff === 0) return `Today · ${hm}`;
-    if (diff === 1) return `Tomorrow · ${hm}`;
-    if (diff < 7) return `${due.toLocaleDateString("en-GB", { weekday: "long" })} · ${hm}`;
+    if (diff < 0) return diff === -1 ? "Since yesterday" : `${-diff} days ago`;
+    if (diff === 0) return `Today, ${hm}`;
+    if (diff === 1) return `Tomorrow, ${hm}`;
+    if (diff < 7) return `${due.toLocaleDateString("en-GB", { weekday: "long" })}, ${hm}`;
     return due.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   }
 
@@ -147,7 +130,7 @@
     // Over the lyrics, his answer steps aside soon after he's done.
     if (lastState === "speaking" && state !== "speaking" && theme === "music" && document.documentElement.dataset.mlyrics === "1") {
       clearTimeout(captionTimer);
-      captionTimer = setTimeout(() => $("caption").classList.remove("show"), 3500);
+      captionTimer = setTimeout(hideCaption, 3500);
     }
     lastState = state;
     window.Orb.setState(state);
@@ -157,16 +140,38 @@
 
   function showCaption(text) {
     const c = $("caption");
-    c.classList.remove("show");
+    hideCaption();
     clearTimeout(captionTimer);
     setTimeout(() => {
       c.textContent = text;
+      c.classList.toggle("long", text.length > 110);
       c.classList.add("show");
+      document.documentElement.dataset.answer = "1"; // the greeting (or the song's bar) makes room
     }, 180);
-    captionTimer = setTimeout(() => c.classList.remove("show"), 25000);
+    captionTimer = setTimeout(hideCaption, 25000);
+  }
+  function hideCaption() {
+    $("caption").classList.remove("show");
+    delete document.documentElement.dataset.answer;
   }
 
   // ---------- conversation ----------
+  // The last thing said sits next to the Chat drop; the whole conversation opens from it.
+  function showLast() {
+    const last = (who) => { const all = $("messages").querySelectorAll(`.msg.${who} .text`); return all.length ? all[all.length - 1].textContent : ""; };
+    $("chatYou").textContent = last("user");
+    $("chatHim").textContent = last("assistant") || "Say “Emporio” or type below.";
+  }
+  function openConvo(on) {
+    $("convo").classList.toggle("open", on);
+    $("convo").setAttribute("aria-hidden", String(!on));
+    $("chatCard").setAttribute("aria-expanded", String(on));
+    if (on) $("messages").scrollTop = $("messages").scrollHeight;
+  }
+  $("chatCard").addEventListener("click", () => openConvo(!$("convo").classList.contains("open")));
+  $("convoClose").addEventListener("click", () => openConvo(false));
+  document.addEventListener("click", (e) => { if (!e.target.closest(".convo, #chatCard, .composer")) openConvo(false); });
+
   function addMessage(role, text, opts = {}) {
     const box = $("messages");
     const m = el("div", `msg ${role}`);
@@ -177,115 +182,74 @@
     box.appendChild(m);
     while (box.children.length > 60) box.removeChild(box.firstChild);
     box.scrollTop = box.scrollHeight;
+    showLast();
   }
 
-  // ---------- widgets ----------
-  // Simple cards: one number and one line. Click for the full view.
+  // ---------- Gmail and Classroom ----------
+  // One number on the drop and a line or two next to it. Click for the full view.
+  const MAIL_ICON = '<svg viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M4 7.5l8 6 8-6"/></svg>';
+  const WORK_ICON = '<svg viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>';
+  function setNumber(node, n, icon) {
+    if (n == null) node.innerHTML = icon; else node.textContent = String(n);
+    node.classList.toggle("two", n != null && String(n).length > 1);
+  }
+
   function renderWidgets(w) {
-    const mailBody = $("mailBody"), hwBody = $("hwBody");
-    mailBody.replaceChildren();
-    hwBody.replaceChildren();
-    $("mailMeta").textContent = "";
-    $("hwMeta").textContent = "";
-
-    if (!w || w.google === undefined) {
-      mailBody.appendChild(el("div", "placeholder", "Loading…"));
-      hwBody.appendChild(el("div", "placeholder", "Loading…"));
-      return;
-    }
-    if (!w.google) {
-      mailBody.appendChild(el("div", "placeholder", "Say “Emporio, connect my Gmail”."));
-    } else if (w.mail && !w.mail.error) {
-      const m = w.mail;
-      mailBody.appendChild(stat(m.today, m.today === 1 ? "important email today" : "important emails today"));
-      const line = m.today && m.senders && m.senders.length
-        ? `From ${m.senders.slice(0, 2).join(" and ")}${m.today > m.senders.slice(0, 2).length ? " and more" : ""}`
-        : "You’re all caught up.";
-      mailBody.appendChild(el("div", "card-line", line));
-    } else {
-      mailBody.appendChild(el("div", "placeholder", "Couldn’t load Gmail right now."));
-    }
-    renderHomework(w.homework, hwBody);
+    renderMail(w || {});
+    renderHomework(w || {});
   }
 
-  function stat(n, label) {
-    const box = el("div", "stat");
-    const num = el("div", "stat-num", String(n == null ? "–" : n));
-    box.appendChild(num);
-    box.appendChild(el("div", "stat-label", label));
-    return box;
+  function renderMail(w) {
+    const m = w.mail, sub = $("mailSub");
+    if (w.google && m && !m.error) {
+      setNumber($("mailNum"), m.today || 0);
+      const from = (m.senders || []).slice(0, 2);
+      sub.textContent = m.today && from.length
+        ? `From ${m.today > from.length ? `${from.join(", ")} and more` : from.join(" and ")}`
+        : "You’re all caught up";
+      return;
+    }
+    setNumber($("mailNum"), null, MAIL_ICON);
+    sub.textContent = w.google === undefined ? "Loading…"
+      : !w.google ? "Say “Emporio, connect my Gmail”" : "Couldn’t load Gmail right now";
   }
 
-  // The Classroom card: how much is left, and what's next. Click opens Classroom's to-do.
-  function renderHomework(h, hwBody) {
-    if (!h || h.error) {
-      const msg = h && h.needs_sign_in
-        ? "Sign in to Classroom in the Chrome window, then say “Emporio, check my Classroom”."
-        : "Say “Emporio, check my Classroom”.";
-      hwBody.appendChild(el("div", "placeholder", msg));
+  // How much is left, and what's next. Click opens Classroom's to-do.
+  function renderHomework(w) {
+    const h = w.homework, sub = $("hwSub");
+    const total = h ? (h.due_soon || 0) + (h.overdue || 0) : 0;
+    if (!h || h.error || (!total && h.hint)) {
+      setNumber($("hwNum"), null, WORK_ICON);
+      sub.textContent = w.google === undefined ? "Loading…"
+        : h && h.needs_sign_in ? "Sign in to Classroom in the Chrome window, then ask again"
+        : "Say “Emporio, check my Classroom”";
       return;
     }
-    if (h.updated) $("hwMeta").textContent = h.updated;
-    const total = (h.due_soon || 0) + (h.overdue || 0);
-    if (!total && h.hint) {
-      hwBody.appendChild(el("div", "placeholder", "Say “Emporio, check my Classroom”."));
-      return;
-    }
-    const box = stat(total, total === 1 ? "thing to do" : "things to do");
-    if (h.overdue) box.appendChild(el("span", "badge danger", `${h.overdue} overdue`));
-    hwBody.appendChild(box);
+    setNumber($("hwNum"), total);
+    sub.replaceChildren();
     const next = (h.items || []).find((i) => !i.overdue) || (h.items || [])[0];
     if (next) {
-      const line = el("div", "card-line");
-      line.appendChild(el("span", "due", next.due ? relativeDue(next.due) : (next.due_text || "No due date")));
-      line.appendChild(document.createTextNode(` · ${next.title}`));
-      hwBody.appendChild(line);
+      sub.appendChild(el("span", "strong", next.title));
+      sub.appendChild(el("span", null, next.due ? relativeDue(next.due) : (next.due_text || "No due date")));
     } else {
-      hwBody.appendChild(el("div", "card-line", "Nothing to do. You’re clear."));
+      sub.appendChild(el("span", null, "Nothing to do. You’re clear."));
     }
+    if (h.overdue) sub.appendChild(el("span", "late", `${h.overdue} overdue`));
   }
+  renderWidgets({});
 
-  function tapCard(id, fn) {
-    const card = $(id);
-    card.addEventListener("click", fn);
-    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } });
-  }
-  tapCard("mailCard", () => send({ type: "open_gmail" }));
-  tapCard("hwCard", () => send({ type: "open_classroom" }));
+  $("mailCard").addEventListener("click", () => send({ type: "open_gmail" }));
+  $("hwCard").addEventListener("click", () => send({ type: "open_classroom" }));
 
-  // Show only whole rows that fit in a card; never a half-cut line.
-  function fitRows() {
-    for (const body of [$("mailBody"), $("hwBody")]) {
-      const limit = body.getBoundingClientRect().bottom;
-      for (const row of body.querySelectorAll(".row")) row.style.display = "";
-      for (const row of body.querySelectorAll(".row")) {
-        if (row.getBoundingClientRect().bottom > limit + 1) row.style.display = "none";
-      }
-    }
-  }
-  window.addEventListener("resize", fitRows);
-  // Refit whenever the cards change size (weather line loading, fonts arriving).
-  if (window.ResizeObserver) {
-    const ro = new ResizeObserver(() => requestAnimationFrame(fitRows));
-    ro.observe($("mailBody"));
-    ro.observe($("hwBody"));
-  }
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitRows);
-
+  // Mic, brain and Google only show up here when one of them needs you.
   function renderHealth(h) {
     const pills = $("pills");
     pills.replaceChildren();
-    const add = (label, ok, title) => {
-      const p = el("span", "pill " + (ok ? "ok" : "bad"));
-      p.appendChild(el("i"));
-      p.appendChild(document.createTextNode(label));
-      if (title) p.title = title;
-      pills.appendChild(p);
-    };
     if (!h) return;
-    add("Mic", h.mic === "on" && !muted, h.mic_error || (muted ? "Microphone muted" : ""));
-    add("Brain", !!h.claude, h.claude ? `Thinking with ${h.brain || "AI"}` : "Add a free GEMINI_API_KEY to the settings file (edit_settings)");
-    add("Google", !!h.google, h.google ? "" : `Run connect_google.${SCRIPT_EXT}`);
+    const add = (label, title) => { const p = el("span", "pill", label); p.title = title || ""; pills.appendChild(p); };
+    if (h.mic === "error") add("Microphone problem", h.mic_error);
+    if (!h.claude) add("No brain key", "Add a free GEMINI_API_KEY to the settings file (edit_settings)");
+    if (!h.google) add("Google not connected", `Run connect_google.${SCRIPT_EXT}`);
   }
   let lastHealth = null;
 
@@ -293,7 +257,8 @@
     muted = m;
     const b = $("muteBtn");
     b.classList.toggle("active", m);
-    b.querySelector("span").textContent = m ? "Mic off" : "Mic on";
+    b.setAttribute("aria-pressed", String(m));
+    b.title = m ? "Turn the microphone on" : "Mute the microphone";
     renderHealth(lastHealth);
   }
 
@@ -308,6 +273,7 @@
           tick();
           $("messages").replaceChildren();
           for (const m of msg.history) addMessage(m.role, m.text, { time: m.time });
+          showLast();
           lastHealth = msg.health;
           setMuted(!!msg.muted);
           renderWidgets(msg.widgets || {});
@@ -334,6 +300,7 @@
           // What you really said (Gemini heard it better than the quick local guess).
           const mine = $("messages").querySelectorAll(".msg.user .text");
           if (mine.length) mine[mine.length - 1].textContent = msg.text;
+          showLast();
           break;
         }
         case "tool": {
@@ -431,7 +398,7 @@
   window.Panels.onClose(() => send({ type: "panel_closed" }));
   window.Panels.setSend(send);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") send({ type: "stop" });
+    if (e.key === "Escape") { send({ type: "stop" }); openConvo(false); }
     if (e.key === "F11" && window.pywebview) { e.preventDefault(); window.pywebview.api.toggle_fullscreen(); }
   });
 
