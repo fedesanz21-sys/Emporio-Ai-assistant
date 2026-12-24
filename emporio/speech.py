@@ -41,17 +41,20 @@ def parakeet_ready() -> bool:
 
 
 def download_parakeet(show: bool = False) -> bool:
-    """Fetch the model once. A half download is never used."""
+    return parakeet_ready() or fetch_model(_URL, _SHA256, _FILES, parakeet_dir(), "speech", show)
+
+
+def fetch_model(url: str, sha256: str, files: tuple[str, ...], target: Path, what: str,
+                show: bool = False) -> bool:
+    """Fetch a model once. A half download is never used."""
     import requests
 
-    if parakeet_ready():
-        return True
-    folder = parakeet_dir().parent
-    part = folder / "parakeet.part"
+    folder = target.parent
+    part = folder / f"{what}.part"
     try:
         folder.mkdir(parents=True, exist_ok=True)
         digest, done, shown = hashlib.sha256(), 0, -1
-        with requests.get(_URL, stream=True, timeout=30) as resp, open(part, "wb") as out:
+        with requests.get(url, stream=True, timeout=30) as resp, open(part, "wb") as out:
             resp.raise_for_status()
             total = int(resp.headers.get("content-length") or 0)
             for block in resp.iter_content(1 << 20):
@@ -62,23 +65,23 @@ def download_parakeet(show: bool = False) -> bool:
                 if show and pct // 10 != shown:
                     shown = pct // 10
                     print(f"    {pct}%", flush=True)
-        if digest.hexdigest() != _SHA256:
+        if digest.hexdigest() != sha256:
             raise RuntimeError("the download was damaged")
-        unpacked = folder / "unpacking"
+        unpacked = folder / f"unpacking-{what}"
         shutil.rmtree(unpacked, ignore_errors=True)
         unpacked.mkdir()
         with tarfile.open(part, "r:bz2") as tar:
             for member in tar:
                 name = Path(member.name).name
-                if member.isfile() and name in _FILES:
+                if member.isfile() and name in files:
                     with tar.extractfile(member) as src, open(unpacked / name, "wb") as dst:
                         shutil.copyfileobj(src, dst)
-        shutil.rmtree(parakeet_dir(), ignore_errors=True)
-        unpacked.rename(parakeet_dir())
-        log.info("Speech model downloaded")
-        return parakeet_ready()
+        shutil.rmtree(target, ignore_errors=True)
+        unpacked.rename(target)
+        log.info("The %s model is downloaded", what)
+        return all((target / f).exists() for f in files)
     except Exception as exc:
-        log.warning("Couldn't download the speech model: %s", exc)
+        log.warning("Couldn't download the %s model: %s", what, exc)
         return False
     finally:
         part.unlink(missing_ok=True)

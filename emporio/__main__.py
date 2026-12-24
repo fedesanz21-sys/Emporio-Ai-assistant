@@ -80,11 +80,11 @@ def _check() -> int:
             line(works, "AI answers", reply)
         except Exception as exc:
             line(False, "AI answers", str(exc))
-    line(
-        bool(settings.elevenlabs_api_key and settings.elevenlabs_voice_id),
-        "ElevenLabs voice (optional, free Microsoft voice is used otherwise)",
-        "add ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID to .env",
-    )
+    from . import leo
+    from .voice import voice_name
+
+    line(leo.on() or not leo.wanted(), f"Voice: {voice_name()}",
+         "Leo isn't downloaded yet. Emporio gets him by himself the next time he starts")
     line(settings.google_credentials_file.exists(), "Google credentials.json", "see README: Connect Google")
     line(google.is_connected(), "Google signed in", f"run connect_google.{SCRIPT_EXT}")
     line(
@@ -127,6 +127,12 @@ def main() -> int:
         # Loading it once also shows how quick it is here, and gets Whisper if it's needed.
         engine = speech.load()
         print(f"  Speech model ready: {engine.name}.")
+        from . import leo
+
+        if leo.wanted():
+            print("  Downloading Leo, Emporio's voice (one time)...")
+            print("  Voice ready." if leo.download(show=True) else
+                  "  Couldn't get it now. Emporio will try again when he starts.")
         return 0
     if "--spotify-login" in args:
         from . import spotify

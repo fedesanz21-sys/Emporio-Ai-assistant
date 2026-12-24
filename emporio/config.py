@@ -29,6 +29,8 @@ def _migrate_settings() -> None:
     is kept."""
     _migrate("v4", "WHISPER_MODEL", "base", "tiny")  # speed
     _migrate("v6", "FOLLOW_UP_SECONDS", "8", "0")  # only his name wakes him
+    _migrate("v7", "VOICE_ENGINE", "edge", "auto")  # Leo is his voice now
+    _migrate("v7-mac", "VOICE_ENGINE", "mac", "auto")
 
 
 def _migrate(version: str, name: str, old: str, new: str) -> None:
@@ -133,8 +135,8 @@ class Settings:
     extra_words: str = field(default_factory=lambda: _get("EXTRA_WORDS"))
 
     # Voice (text to speech)
-    # "auto": the Mac's built-in voice on a Mac (instant, offline), the free online
-    # Microsoft voice elsewhere. "mac" or "edge" to choose.
+    # "auto" is Leo: free, natural and made on this computer. "mac", "edge" (Microsoft,
+    # online) or "elevenlabs" (needs a key) to choose another.
     voice_engine: str = field(default_factory=lambda: _get("VOICE_ENGINE", "auto").lower())
     # A specific Mac voice, e.g. "Evan (Enhanced)". Empty: the best one installed.
     mac_voice: str = field(default_factory=lambda: _get("MAC_VOICE"))
