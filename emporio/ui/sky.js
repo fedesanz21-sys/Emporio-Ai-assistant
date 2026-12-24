@@ -452,7 +452,7 @@
     return best;
   }
 
-  const BLOCKERS = ".card, .composer, .controls, .topbar, .panel-layer.open, .theme-pop.open, .timeblock, .caption.show";
+  const BLOCKERS = ".node, .composer, .topbar, .convo, .panel-layer.open, .theme-pop.open, .timeblock, .caption.show";
 
   function overOrb(e) {
     const wrap = e.target.closest && e.target.closest(".orb-wrap");

@@ -1,34 +1,36 @@
 /* Music theme (the default): whatever is playing on Spotify becomes the theme.
  *
- * - Two models, picked with the buttons on the left: Vinyl (the cover as a record
- *   around the orb) and Album (the cover melting into the background, the orb under it).
- * - Screensaver (the big button under them): everything else goes away and it's
+ * - Two models: Vinyl (the cover as a record around the orb) and Album (the cover
+ *   melting into the background, the orb under it).
+ * - Back, pause and next are drops of the orb's metal on the right of the cover, next to
+ *   the song's name and the line being sung. The lyrics button opens all the words, big.
+ * - Screensaver (the big drop on the left): everything else goes away and it's
  *   just the song. It also starts by itself after a minute without using Emporio.
+ *   Two styles, switched in its corner: Cover (cover, orb, clock and player) and Big
+ *   clock (the hour across the screen, filled with the cover's own picture).
  *   Saying "Emporio" brings the normal screen back, unless the pin in the corner
  *   is on: then he answers and the screensaver stays.
- * - Lyrics: one button, on or off, here and in the screensaver.
- * - The player bar skips, pauses and jumps to any moment of the song.
  * - Colors: the background is the cover itself, very soft and slowly turning. The
- *   orb takes the cover's strongest colors, and the buttons and cards follow.
+ *   orb and the drops take the cover's strongest colors, and the buttons follow.
  */
 (function () {
   const root = document.documentElement;
-  const center = document.querySelector(".center");
+  const stage = document.getElementById("stage");
   const orbWrap = document.querySelector(".orb-wrap");
-  const caption = document.getElementById("caption");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html) n.innerHTML = html; return n; };
   const ICON = {
-    vinyl: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.2" opacity=".45"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>',
-    saver: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2.6"/><rect x="5.2" y="6.7" width="6.6" height="7.6" rx="1.2" fill="currentColor" stroke="none" opacity=".55"/><path d="M14.5 9h4M14.5 12h2.8M8.5 20.5h7"/></svg>',
+    vinyl: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg>',
+    saver: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12.5" rx="2.6"/><path d="M8.5 20.5h7"/></svg>',
+    style: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.6"/><path d="M9 9v6M13 9h2.5v6H13z"/></svg>',
     pin: '<svg viewBox="0 0 24 24"><path d="M9.5 3.5h5l-.8 5.2 3.3 3.3v1.5H7v-1.5l3.3-3.3z"/><path d="M12 13.5v7"/></svg>',
     close: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
-    card: '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="12" rx="2.5"/><circle cx="12" cy="19" r="2.4" fill="currentColor" stroke="none"/></svg>',
+    card: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg>',
     prev: '<svg viewBox="0 0 24 24"><path d="M6 5v14" /><path d="M19 5.5v13a.6.6 0 0 1-.9.5L8.6 12.5a.6.6 0 0 1 0-1l9.5-6.5a.6.6 0 0 1 .9.5z" fill="currentColor"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="M18 5v14" /><path d="M5 5.5v13a.6.6 0 0 0 .9.5l9.5-6.5a.6.6 0 0 0 0-1L5.9 5a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>',
     play: '<svg viewBox="0 0 24 24"><path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11-7.2a.8.8 0 0 0 0-1.4l-11-7.2a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></svg>',
     pause: '<svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1.2" fill="currentColor" stroke="none"/><rect x="14" y="4.5" width="4" height="15" rx="1.2" fill="currentColor" stroke="none"/></svg>',
-    lyrics: '<svg viewBox="0 0 24 24"><path d="M5 4.5h11a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-5l-4.5 3.5V16.5H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M7.5 9h7M7.5 12h4.5"/></svg>',
+    lyrics: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h11M4 17h7"/></svg>',
   };
 
   // ----- elements -----
@@ -37,29 +39,36 @@
   document.body.prepend(scrim);
   document.body.prepend(bg);
 
-  const head = el("div", "music-head",
-    '<div class="m-now"><span class="m-bars"><i></i><i></i><i></i></span><span class="m-src">Now playing</span></div>' +
-    '<div class="m-title"></div><div class="m-artist"></div>');
-  center.prepend(head);
+  const head = el("div", "music-head", '<div class="m-title"></div><div class="m-artist"></div>');
+  // The line being sung and the one after it.
+  const LINES = '<div class="nl-now"></div><div class="nl-next"></div>';
+  const nowLine = el("div", "now-line", LINES);
+  stage.append(head, nowLine);
 
+  // Vinyl, Album and the lyrics.
+  const modes = el("div", "modes");
   const layouts = el("div", "music-layouts");
   layouts.setAttribute("role", "radiogroup");
   layouts.setAttribute("aria-label", "Music layout");
-  layouts.appendChild(el("span", "ml-pill"));
   const LAYOUTS = [["vinyl", "Vinyl"], ["card", "Album"]];
   for (const [id, name] of LAYOUTS) {
-    const b = el("button", "ml-btn", ICON[id] + `<span class="ml-tip">${name}</span>`);
+    const b = el("button", "mode ml-btn", ICON[id] + `<span class="tip">${name}</span>`);
     b.type = "button"; b.dataset.layout = id;
     b.setAttribute("role", "radio"); b.setAttribute("aria-label", name);
     layouts.appendChild(b);
   }
-  // The screensaver button: on its own under the layouts, and bigger.
-  const saverBtn = el("button", "ms-btn", ICON.saver + '<span class="ml-tip">Screensaver</span>');
+  const lyricsBtn = el("button", "mode mp-lyrics", ICON.lyrics + '<span class="tip">Lyrics</span>');
+  lyricsBtn.type = "button";
+  lyricsBtn.setAttribute("aria-label", "Lyrics");
+  modes.append(layouts, lyricsBtn);
+  stage.appendChild(modes);
+
+  // The screensaver button: a big drop on its own.
+  const saverBtn = el("button", "node", `<span class="drop" data-seed="14"><b class="ink">${ICON.saver}</b></span><span class="node-txt"><span class="node-name">Screensaver</span></span>`);
   saverBtn.type = "button";
+  saverBtn.id = "saverCard";
   saverBtn.setAttribute("aria-label", "Screensaver");
-  const rail = el("div", "music-rail");
-  rail.append(layouts, saverBtn);
-  center.appendChild(rail);
+  stage.appendChild(saverBtn);
 
   const disc = el("div", "music-disc");
   const discGlow = el("div", "music-disc-glow slot");
@@ -71,30 +80,26 @@
   orbWrap.prepend(card);
   orbWrap.prepend(disc);
   orbWrap.prepend(discGlow);
-  // The small cover next to the song's name while the lyrics are on.
-  const thumb = el("div", "music-thumb");
-  const thumbArt = el("div", "spin slot");
-  thumb.appendChild(thumbArt);
-  center.prepend(thumb);
-
   const lyricsBox = el("div", "lyrics");
   const lyricsTrack = el("div", "lyrics-track");
   lyricsBox.appendChild(lyricsTrack);
-  caption.after(lyricsBox);
+  stage.appendChild(lyricsBox);
 
-  const player = el("div", "music-player",
-    `<button class="mp-btn" data-act="previous" type="button" aria-label="Previous song" title="Previous">${ICON.prev}</button>` +
-    `<button class="mp-btn mp-play" data-act="play_pause" type="button" aria-label="Play or pause" title="Play / pause">${ICON.pause}</button>` +
-    `<button class="mp-btn" data-act="next" type="button" aria-label="Next song" title="Next">${ICON.next}</button>` +
-    '<span class="mp-time mp-cur">0:00</span>' +
+  const SEEK = '<span class="mp-time mp-cur">0:00</span>' +
     '<div class="mp-seek" role="slider" tabindex="0" aria-label="Song position"><div class="mp-rail"><b class="mp-fill"></b></div><i class="mp-thumb"></i><span class="mp-hover"></span></div>' +
-    '<span class="mp-time mp-dur">0:00</span>' +
-    `<button class="mp-lyrics" type="button" aria-pressed="false">${ICON.lyrics}<span class="mp-lbl">Lyrics</span></button>`);
-  center.appendChild(player);
-  const $p = (s) => player.querySelector(s);
+    '<span class="mp-time mp-dur">0:00</span>';
+  const dropBtn = (id, act, name, icon, seed) =>
+    `<button class="node mp-btn${act === "play_pause" ? " mp-play" : ""}" id="${id}" data-act="${act}" type="button" aria-label="${name}" title="${name}"><span class="drop" data-seed="${seed}"><b class="ink mp-ico">${icon}</b></span></button>`;
+  const player = el("div", "music-player",
+    dropBtn("prevDrop", "previous", "Previous song", ICON.prev, 5) +
+    dropBtn("playDrop", "play_pause", "Play or pause", ICON.pause, 8) +
+    dropBtn("nextDrop", "next", "Next song", ICON.next, 12) +
+    `<div class="music-bar">${SEEK}</div>`);
+  stage.appendChild(player);
 
   // ----- screensaver: cover on the left, orb in the middle, player on the right -----
-  const layoutEl = document.querySelector(".layout");
+  const flatBtn = (cls, act, name, icon) => `<button class="mp-btn ${cls}" data-act="${act}" type="button" aria-label="${name}" title="${name}"><span class="mp-ico">${icon}</span></button>`;
+  const FLAT = flatBtn("sv-btn", "previous", "Previous song", ICON.prev) + flatBtn("mp-play sv-play", "play_pause", "Play or pause", ICON.pause) + flatBtn("sv-btn", "next", "Next song", ICON.next);
   const svLeft = el("div", "saver-left",
     '<div class="sv-art"><div class="sv-glow slot"></div><div class="sv-img slot"></div></div>' +
     '<div class="sv-info"><div class="m-now"><span class="m-bars"><i></i><i></i><i></i></span><span class="sv-src">Now playing</span></div>' +
@@ -102,22 +107,25 @@
   const svRight = el("div", "saver-right",
     '<div class="sv-clock"><div class="sv-time"></div><div class="sv-date"></div></div>' +
     '<div class="sv-player">' +
-    '<div class="sv-seekrow"><span class="mp-time mp-cur">0:00</span>' +
-    '<div class="mp-seek" role="slider" tabindex="0" aria-label="Song position"><div class="mp-rail"><b class="mp-fill"></b></div><i class="mp-thumb"></i><span class="mp-hover"></span></div>' +
-    '<span class="mp-time mp-dur">0:00</span></div>' +
-    '<div class="sv-btns">' +
-    `<button class="mp-btn sv-btn" data-act="previous" type="button" aria-label="Previous song" title="Previous">${ICON.prev}</button>` +
-    `<button class="mp-btn mp-play sv-play" data-act="play_pause" type="button" aria-label="Play or pause" title="Play / pause">${ICON.pause}</button>` +
-    `<button class="mp-btn sv-btn" data-act="next" type="button" aria-label="Next song" title="Next">${ICON.next}</button>` +
+    `<div class="sv-seekrow">${SEEK}</div>` +
+    '<div class="sv-btns">' + FLAT +
     `<button class="mp-lyrics sv-lyrics" type="button" aria-pressed="false" aria-label="Lyrics" title="Lyrics">${ICON.lyrics}</button>` +
     '</div></div>');
+  // The other style: the hour across the whole screen with the orb as its colon.
+  const svClock = el("div", "saver-clock",
+    '<div class="ck-digits" role="timer"></div>' +
+    '<div class="ck-info"><div class="sv-title"></div><div class="sv-artist"></div></div>' +
+    `<div class="now-line ck-line">${LINES}</div>` +
+    `<div class="ck-btns">${FLAT}<button class="mp-lyrics sv-lyrics" type="button" aria-pressed="false" aria-label="Lyrics" title="Lyrics">${ICON.lyrics}</button></div>` +
+    `<div class="ck-bar">${SEEK}</div>`);
   const svCorner = el("div", "saver-corner",
     `<button class="sv-pin" type="button" aria-pressed="false" aria-label="Keep the screensaver when you talk to Emporio">${ICON.pin}<span class="sv-tip">Stay here when I talk</span></button>` +
+    `<button class="sv-style" type="button">${ICON.style}<span class="sv-name"></span></button>` +
     `<button class="sv-exit" type="button" aria-label="Leave the screensaver">${ICON.close}<span class="sv-tip">Leave</span></button>`);
-  layoutEl.append(svLeft, svRight);
+  stage.append(svLeft, svRight, svClock);
   document.body.appendChild(svCorner);
-  const slots = [discArt, discGlow, cardArt, cardGlow, thumbArt, svLeft.querySelector(".sv-img"), svLeft.querySelector(".sv-glow")];
-  const svPin = svCorner.querySelector(".sv-pin");
+  const slots = [discArt, discGlow, cardArt, cardGlow, svLeft.querySelector(".sv-img"), svLeft.querySelector(".sv-glow")];
+  const svPin = svCorner.querySelector(".sv-pin"), svStyle = svCorner.querySelector(".sv-style");
 
   let sender = null;
   const send = (obj) => { if (sender) sender(obj); };
@@ -136,11 +144,10 @@
     if (!LAYOUTS.some(([id]) => id === l)) return;
     layout = l;
     if (!saver) root.dataset.mlayout = l;
-    layouts.querySelectorAll(".ml-btn").forEach((b, i) => {
+    layouts.querySelectorAll(".ml-btn").forEach((b) => {
       const on = b.dataset.layout === l;
       b.classList.toggle("on", on);
       b.setAttribute("aria-checked", String(on));
-      if (on) layouts.style.setProperty("--ml-i", i);
     });
     try { localStorage.setItem("emporio-music-layout", l); } catch (_) {}
     requestAnimationFrame(() => centerLyrics(true));
@@ -148,7 +155,7 @@
   layouts.addEventListener("click", (e) => { const b = e.target.closest(".ml-btn"); if (b) setLayout(b.dataset.layout); });
 
   // Lyrics are on or off ("lyrics" or "cover"), and the screensaver follows the same choice.
-  const lyricBtns = [$p(".mp-lyrics"), svRight.querySelector(".mp-lyrics")];
+  const lyricBtns = [lyricsBtn, svRight.querySelector(".mp-lyrics"), svClock.querySelector(".mp-lyrics")];
   function setView(v) {
     if (v === "both") v = "lyrics"; // "cover and lyrics": the lyrics view has the cover too
     if (v !== "cover" && v !== "lyrics") return;
@@ -223,7 +230,12 @@
   }
 
   function paletteFrom(cols) {
-    const v = cols.vivid;
+    let v = cols.vivid;
+    {
+      // Red goes bubblegum pink when it's lightened, so it leans a little to coral first.
+      const [h, s, l] = rgbToHsl(...v);
+      if (s > 0.15 && (h > 0.93 || h < 0.02)) v = hslToRgb((h + 0.035) % 1, s, l);
+    }
     const grey = cols.vividS < 0.15;
     const main = cols.main.length ? cols.main : [v];
     const [h, s] = rgbToHsl(...v);
@@ -238,6 +250,7 @@
       soft: withL(v, 0.86, 0.7),
       glow: withL(v, 0.3, 0.8),
       core: withL(v, 0.97, 0.6),
+      ink: withL(v, 0.09, 0.75),
       base: withL(main[0], 0.07, 0.6),
       blobs: [0, 1, 2, 3, 4].map((i) => withL(main[i % main.length], [0.38, 0.32, 0.27, 0.34, 0.24][i], 0.85)),
     };
@@ -261,6 +274,7 @@
     root.style.setProperty("--core-rgb", v(p.core));
     root.style.setProperty("--btn-a", `rgb(${v(p.soft)})`);
     root.style.setProperty("--btn-b", `rgb(${v(p.accent)})`);
+    root.style.setProperty("--btn-ink", `rgb(${v(p.ink)})`);
     root.style.setProperty("--m-base", `rgb(${v(p.base)})`);
     if (window.Orb) window.Orb.refreshPalette();
   }
@@ -268,7 +282,7 @@
     if (window.Orb) window.Orb.setTint(p ? { a: p.orb, s: p.orbLight, d: p.orbDeep, c: p.core } : null);
   }
   function clearVars() {
-    for (const k of ["--accent-rgb", "--soft-rgb", "--glow-rgb", "--core-rgb", "--btn-a", "--btn-b", "--m-base"]) root.style.removeProperty(k);
+    for (const k of ["--accent-rgb", "--soft-rgb", "--glow-rgb", "--core-rgb", "--btn-a", "--btn-b", "--btn-ink", "--m-base"]) root.style.removeProperty(k);
   }
   function fadeTo(p) { from = shown; to = p; tweenStart = performance.now(); lastStep = -1; }
 
@@ -336,6 +350,38 @@
     root.dataset.mart = src ? "1" : "0";
   }
 
+  // ----- the big clock: the cover's own picture inside the numbers -----
+  // Dark covers are lifted with light of their own color, so the hour always reads.
+  function digitArt(img, cols, palette) {
+    const n = Math.min(900, img.naturalWidth || 640);
+    const c = document.createElement("canvas");
+    c.width = c.height = n;
+    const x = c.getContext("2d");
+    x.drawImage(img, 0, 0, n, n);
+    x.globalCompositeOperation = "screen";
+    for (let light = cols.light, i = 0; light < 0.36 && i < 3; i++) { // the picture over itself: brighter, same details
+      x.globalAlpha = 0.85;
+      x.drawImage(c, 0, 0, n, n);
+      light = 1 - (1 - light) * (1 - light * 0.85);
+    }
+    x.globalAlpha = Math.min(0.5, Math.max(0.2, (0.62 - cols.light) * 0.75));
+    x.fillStyle = `rgb(${palette.accent.join(",")})`; // and a floor for what was black
+    x.fillRect(0, 0, n, n);
+    return c.toDataURL("image/jpeg", 0.92);
+  }
+  const ckDigits = svClock.querySelector(".ck-digits");
+  function showDigits(src) {
+    const old = [...ckDigits.children];
+    const layer = el("div", "ck-layer", "<span></span><span></span>");
+    if (src) for (const s of layer.children) s.style.backgroundImage = `url("${src}")`;
+    else layer.classList.add("plain");
+    ckDigits.appendChild(layer);
+    tickClock();
+    const clean = () => old.forEach((l) => l.remove());
+    if (!old.length || reduced || !layer.animate) { clean(); return; }
+    layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS }).onfinish = clean;
+  }
+
   // A cover, downloaded and with its colors worked out. The next song's is loaded ahead of time.
   const arts = new Map();
   function loadArt(url) {
@@ -344,7 +390,8 @@
       const img = new Image();
       img.src = url;
       await img.decode();
-      return { src: img.src, palette: paletteFrom(coverColors(img)), bg: tiny((x, n) => x.drawImage(img, 0, 0, n, n)) };
+      const cols = coverColors(img), palette = paletteFrom(cols);
+      return { src: img.src, palette, digits: digitArt(img, cols, palette), bg: tiny((x, n) => x.drawImage(img, 0, 0, n, n)) };
     })();
     arts.set(url, ready);
     ready.catch(() => arts.delete(url)); // try again next time
@@ -363,16 +410,15 @@
   }
   function setPlaying(on) {
     root.dataset.mplaying = on ? "1" : "0";
-    for (const b of document.querySelectorAll(".mp-play")) b.innerHTML = on ? ICON.pause : ICON.play;
+    for (const b of document.querySelectorAll(".mp-play .mp-ico")) b.innerHTML = on ? ICON.pause : ICON.play;
     const src = track ? (on ? "Now playing" : "Paused") : "Spotify";
-    head.querySelector(".m-src").textContent = src;
     svLeft.querySelector(".sv-src").textContent = src;
   }
 
   function setText(node, text) {
-    if (node.textContent === text && (node._want == null || node._want === text)) return;
-    if (reduced || !node.animate || !node.textContent) { node.textContent = text; return; }
+    if ((node._want ?? node.textContent) === text) return; // already there, or on its way
     node._want = text;
+    if (reduced || !node.animate || !node.textContent) { node.textContent = text; return; }
     const a = node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 140, fill: "forwards" });
     a.onfinish = () => {
       node.textContent = node._want;
@@ -389,6 +435,7 @@
     posMs = t ? t.position_ms || 0 : 0;
     posAt = performance.now();
     svRight.classList.toggle("idle", !t);
+    svClock.classList.toggle("idle", !t);
     setPlaying(!!(t && t.playing));
     player.classList.toggle("idle", !t);
     if (!t) {
@@ -409,14 +456,18 @@
     if (art) await Promise.race([art.catch(() => {}), wait(450)]);
     if (mine !== change) return;
     const title = t ? t.title : "Nothing playing", artist = t ? t.artist : "Play something on Spotify";
+    for (const n of stage.querySelectorAll(".m-title, .sv-title")) n.classList.toggle("long", title.length > 26);
     setText(head.querySelector(".m-title"), title);
     setText(head.querySelector(".m-artist"), artist);
-    setText(svLeft.querySelector(".sv-title"), title);
-    setText(svLeft.querySelector(".sv-artist"), artist);
+    for (const box of [svLeft, svClock]) {
+      setText(box.querySelector(".sv-title"), title);
+      setText(box.querySelector(".sv-artist"), artist);
+    }
     let found = null;
     try { found = art && await art; } catch (_) {}
     if (mine !== change) return;
     showArt(found ? found.src : "");
+    showDigits(found ? found.digits : "");
     fadeTo(found ? found.palette : DEFAULT);
     setBg(found ? found.bg : PLAIN);
   }
@@ -447,8 +498,9 @@
   }
   player.addEventListener("click", onPlayerClick);
   svRight.addEventListener("click", onPlayerClick);
+  svClock.addEventListener("click", onPlayerClick);
 
-  // Both seek bars (the player bar's and the screensaver's) work the same way.
+  // Every seek bar (the normal screen's and the screensavers') works the same way.
   let seekEl = null; // the one being dragged
   function seekAt(bar, clientX) {
     const r = bar.getBoundingClientRect();
@@ -489,7 +541,7 @@
       send({ type: "music_control", action: "seek", position_ms: Math.round(posMs) });
     });
   }
-  const bars = [player, svRight].map((box) => ({
+  const bars = [player, svRight, svClock].map((box) => ({
     seek: box.querySelector(".mp-seek"), cur: box.querySelector(".mp-cur"), dur: box.querySelector(".mp-dur"),
     fill: box.querySelector(".mp-fill"), thumb: box.querySelector(".mp-thumb"),
   }));
@@ -565,6 +617,21 @@
   }
   addEventListener("resize", () => centerLyrics(true));
 
+  // The two lines next to the song's name (and under the big clock).
+  function showNow() {
+    let now = "", next = "";
+    if (track && lyrics && lyrics.synced && lyrics.lines) {
+      const i = currentLine();
+      now = i >= 0 ? lyrics.lines[i].text : "";
+      const after = lyrics.lines.slice(i + 1).find((l) => l.text);
+      next = after ? after.text : "";
+    }
+    for (const box of [nowLine, svClock.querySelector(".ck-line")]) {
+      setText(box.firstElementChild, now);
+      setText(box.lastElementChild, next);
+    }
+  }
+
   // ----- screensaver -----
   let saver = false, saverTimer = 0;
   let pinned = false;
@@ -578,6 +645,11 @@
     const ti = svRight.querySelector(".sv-time"), da = svRight.querySelector(".sv-date");
     if (ti.textContent !== t) ti.textContent = t;
     if (da.textContent !== d) da.textContent = d;
+    const [h, m] = t.split(":");
+    for (const l of ckDigits.children) {
+      if (l.firstChild.textContent !== h) l.firstChild.textContent = h;
+      if (l.lastChild.textContent !== m) l.lastChild.textContent = m;
+    }
   }
 
   function setPinned(on) {
@@ -589,8 +661,31 @@
   }
   svPin.addEventListener("click", () => setPinned(!pinned));
 
-  // In: the normal screen fades out, then the screensaver slides in.
-  // The middle keeps the look you came from: the record if it was Vinyl, just the orb otherwise.
+  // Two styles: "cover" and "clock".
+  let style = "cover";
+  try { if (localStorage.getItem("emporio-music-saver") === "clock") style = "clock"; } catch (_) {}
+  function dressSaver() {
+    root.dataset.mstyle = style;
+    // The middle keeps the look you came from: the record if it was Vinyl, just the orb otherwise.
+    root.dataset.mlayout = style === "clock" || layout === "vinyl" ? "vinyl" : "none";
+    if (style === "cover") svRight.insertBefore(lyricsBox, svRight.querySelector(".sv-player"));
+    else stage.appendChild(lyricsBox);
+    tickClock();
+    requestAnimationFrame(() => centerLyrics(true));
+  }
+  function setSaverStyle(s) {
+    if (s !== "cover" && s !== "clock") return;
+    style = s;
+    const other = s === "clock" ? "Album cover" : "Big clock";
+    svStyle.querySelector(".sv-name").textContent = other;
+    svStyle.setAttribute("aria-label", `Change to ${other}`);
+    try { localStorage.setItem("emporio-music-saver", s); } catch (_) {}
+    if (root.dataset.msaver) dressSaver();
+  }
+  svStyle.addEventListener("click", () => setSaverStyle(style === "clock" ? "cover" : "clock"));
+  setSaverStyle(style);
+
+  // In: the normal screen fades out, then the screensaver comes in.
   function enterSaver() {
     if (saver || !active) return;
     saver = true;
@@ -599,12 +694,9 @@
     root.classList.add("msaver-out");
     saverTimer = setTimeout(() => {
       root.classList.remove("msaver-out");
-      root.dataset.mlayout = layout === "vinyl" ? "vinyl" : "none";
       root.dataset.mview = "cover";
       root.dataset.msaver = "1";
-      svRight.insertBefore(lyricsBox, svRight.querySelector(".sv-player"));
-      tickClock();
-      requestAnimationFrame(() => centerLyrics(true));
+      dressSaver();
     }, STEP_MS);
   }
   // Out: the screensaver fades, then the normal Music screen comes back as it was.
@@ -621,7 +713,7 @@
     saverTimer = setTimeout(() => {
       root.classList.remove("msaver-leaving");
       delete root.dataset.msaver;
-      caption.after(lyricsBox);
+      stage.appendChild(lyricsBox);
       root.dataset.mlayout = layout;
       root.dataset.mview = view;
       root.classList.add("msaver-back");
@@ -634,7 +726,7 @@
     clearTimeout(saverTimer);
     root.classList.remove("msaver-out", "msaver-leaving", "msaver-back");
     delete root.dataset.msaver;
-    caption.after(lyricsBox);
+    stage.appendChild(lyricsBox);
   }
   saverBtn.addEventListener("click", enterSaver);
   svCorner.querySelector(".sv-exit").addEventListener("click", exitSaver);
@@ -642,7 +734,9 @@
   setPinned(pinned);
   // A click anywhere that isn't a control leaves it too.
   document.addEventListener("click", (e) => {
-    if (saver && root.dataset.msaver && !e.target.closest("button, .mp-seek, .sv-player, .ln, .panel-layer, .topbar")) exitSaver();
+    // (The path, not the target: pressing pause swaps the icon you clicked for the play one.)
+    const onControl = e.composedPath().some((n) => n.matches && n.matches("button, .mp-seek, .sv-player, .ln, .panel-layer, .topbar"));
+    if (saver && root.dataset.msaver && !onControl) exitSaver();
   });
 
   // It starts by itself after a minute without touching or talking to Emporio.
@@ -660,7 +754,7 @@
     if (saver || !track || now - lastUse < IDLE_MS) return;
     const busy = ["thinking", "speaking", "hearing"].includes(window.Orb && window.Orb.state) && now - lastUse < IDLE_MS * 3;
     const input = document.getElementById("input");
-    if (busy || (input && input.value) || document.querySelector(".panel-layer.open, .theme-pop.open")) return;
+    if (busy || (input && input.value) || document.querySelector(".panel-layer.open, .theme-pop.open, .convo.open")) return;
     enterSaver();
   }
 
@@ -693,8 +787,10 @@
     }
     if (saver) tickClock(); else restIfIdle(now);
     centerLyrics(false);
+    showNow();
   }
 
+  showDigits("");
   setLayout(layout);
   setView(view);
 
@@ -724,6 +820,7 @@
     },
     setView,
     setLayout,
+    setSaverStyle,
     setSender(fn) { sender = fn; },
     // For checks and pictures.
     _palette: () => shown,
