@@ -48,7 +48,7 @@ def mac(monkeypatch):
     ("Emporio, switch to space mode.", "set_theme", {"theme": "space"}),
     ("Emporio, modo espacio", "set_theme", {"theme": "space"}),
     ("Emporio, pon el modo medianoche", "set_theme", {"theme": "midnight"}),
-    ("Emporio gold theme", "set_theme", {"theme": "gold"}),
+    ("Emporio midnight theme", "set_theme", {"theme": "midnight"}),
     ("Emporio, play some music", "play_spotify", {"query": ""}),
     ("Emporio, pon música", "play_spotify", {"query": ""}),
 ])

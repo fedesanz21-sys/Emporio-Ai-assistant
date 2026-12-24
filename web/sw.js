@@ -1,8 +1,8 @@
 // Keeps Emporio's screen available offline and loading fast.
 // The app files come from the network first (so updates show up at once) and
 // from the cache when there's no connection. /api is never cached.
-const CACHE = "emporio-v1";
-const SHELL = ["/", "/styles.css", "/app.js", "/orb.js", "/crimson.js", "/manifest.webmanifest",
+const CACHE = "emporio-v2";
+const SHELL = ["/", "/styles.css", "/app.js", "/orb.js", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {

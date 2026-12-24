@@ -48,9 +48,9 @@
   };
 
   // ---------- theme ----------
-  let theme = "gold";
+  let theme = "music";
   function applyTheme(t, tell) {
-    if (!["gold", "midnight", "silver", "space", "crimson", "music"].includes(t)) return;
+    if (!["music", "midnight", "silver", "space"].includes(t)) return;
     theme = t;
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem("emporio-theme", t); } catch (_) {}
@@ -58,12 +58,16 @@
     // Let the CSS variables settle, then recolor the orb.
     requestAnimationFrame(() => window.Orb.refreshPalette());
     window.Sky.setActive(t === "space");
-    if (window.Crimson) window.Crimson.setActive(t === "crimson");
     if (window.Silver) window.Silver.setActive(t === "silver");
     if (window.Music) window.Music.setActive(t === "music");
     if (tell) send({ type: "theme", theme: t });
   }
-  try { applyTheme(localStorage.getItem("emporio-theme") || "gold", false); } catch (_) { applyTheme("gold", false); }
+  {
+    let saved = null;
+    try { saved = localStorage.getItem("emporio-theme"); } catch (_) {}
+    applyTheme("music", false); // the default, and what a look that's gone falls back to
+    if (saved) applyTheme(saved, false);
+  }
 
   // ---------- weather ----------
   const WX_ICONS = {
@@ -137,7 +141,15 @@
   }
 
   // ---------- state ----------
+  let lastState = "";
   function setState(state) {
+    if (window.Music && (state === "thinking" || state === "speaking")) window.Music.touched();
+    // Over the lyrics, his answer steps aside soon after he's done.
+    if (lastState === "speaking" && state !== "speaking" && theme === "music" && document.documentElement.dataset.mlyrics === "1") {
+      clearTimeout(captionTimer);
+      captionTimer = setTimeout(() => $("caption").classList.remove("show"), 3500);
+    }
+    lastState = state;
     window.Orb.setState(state);
     const label = STATE_LABEL[state];
     $("stateLabel").textContent = typeof label === "function" ? label() : label ?? state;
@@ -315,6 +327,7 @@
           break;
         case "message":
           addMessage(msg.role, msg.text, { time: msg.time });
+          if (window.Music) window.Music.touched();
           if (msg.role === "assistant") showCaption(msg.text);
           break;
         case "heard": {

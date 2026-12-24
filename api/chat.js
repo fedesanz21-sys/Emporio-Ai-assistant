@@ -18,7 +18,7 @@ const crypto = require("crypto");
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const MAX_AUDIO_B64 = 3_000_000; // about 45 s of 16 kHz speech
 const MAX_TEXT = 2000;
-const THEMES = ["gold", "midnight", "space", "crimson"];
+const THEMES = ["midnight", "space"];
 
 const env = (name, fallback = "") => (process.env[name] || fallback).trim();
 
@@ -184,7 +184,7 @@ What you can do here:
 - Weather: call get_weather. Say the temperature rounded and whether to take a jacket or umbrella when relevant.
 - Music: play_spotify puts a button on screen that opens Spotify on the phone. Say it's ready to tap.
 - Concentrate mode: when ${user} says concentrate mode, lock-in mode, lock in time, focus mode or modo concentración, call concentrate_mode.
-- Themes: gold, midnight (black and blue), space (stars) and crimson (red and black, animated). Use set_theme when asked.
+- Themes: midnight (black and blue) and space (stars). Use set_theme when asked.
 - Websites: open_website puts a button on screen.
 - Memory: save lasting facts with remember when ${user} tells you something worth keeping.
 - On the phone you can't open or close computer apps, control the Mac's volume, or read Gmail and Classroom. Those work in Emporio on the Mac. If asked, say so in one sentence.

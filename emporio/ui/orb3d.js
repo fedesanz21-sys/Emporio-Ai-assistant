@@ -122,6 +122,8 @@ vec3 objectTangent = bt;
   const toColor = (c) => new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255);
   let colors = {};
   function recolor() {
+    const t = Orb.tint;
+    if (t) { colors = { a: toColor(t.a), s: toColor(t.s), d: toColor(t.d), c: toColor(t.c) }; return; }
     colors = {
       a: toColor(readVar("--accent-rgb", [216, 185, 122])),
       s: toColor(readVar("--soft-rgb", [241, 223, 180])),
@@ -146,6 +148,7 @@ vec3 objectTangent = bt;
     camera.zoom = Math.min(1, w / h); // a tall box keeps the orb the same width
     camera.updateProjectionMatrix();
     dustMat.uniforms.uPx.value = px * Math.min(w, h) / 900;
+    renderer.render(scene, camera); // resizing empties the canvas: fill it at once, so the orb never blinks
   }
   new ResizeObserver(resize).observe(canvas);
   resize();

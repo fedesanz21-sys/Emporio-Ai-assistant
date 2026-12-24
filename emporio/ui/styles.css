@@ -387,31 +387,6 @@ html[data-theme="space"] {
   --muted: #8f96b3;
   --faint: #545b78;
 }
-html[data-theme="crimson"] {
-  --accent-rgb: 236, 52, 64;
-  --soft-rgb: 255, 160, 158;
-  --glow-rgb: 125, 8, 22;
-  --core-rgb: 255, 234, 230;
-  --highlight: #ffe7e4;
-  --btn-a: #ff5b64;
-  --btn-b: #a3121f;
-  --btn-ink: #160204;
-  --bg: #050102;
-  --bg-2: #090203;
-  --panel: rgba(18, 3, 6, 0.62);
-  --gold-deep: #a11d28;
-  --text: #f3e7e6;
-  --muted: #a3878a;
-  --faint: #634a4d;
-}
-html[data-theme="crimson"] body {
-  background:
-    radial-gradient(1100px 650px at 50% 42%, rgba(200, 18, 38, 0.11), transparent 62%),
-    radial-gradient(900px 600px at 100% 100%, rgba(120, 0, 20, 0.12), transparent 70%),
-    #050102;
-}
-html[data-theme="crimson"] .card { backdrop-filter: blur(10px) saturate(115%); }
-html[data-theme="crimson"] .grain { opacity: 0.03; }
 html[data-theme="midnight"] body {
   background:
     radial-gradient(1100px 650px at 50% 42%, rgba(60, 100, 220, 0.09), transparent 62%),
@@ -457,16 +432,6 @@ body, .card, .pill, .ctl, .composer { transition: background 0.6s, border-color 
 }
 html[data-theme="space"] #sky { opacity: 1; }
 
-/* Crimson theme's animated honeycomb */
-#crimson {
-  position: fixed; inset: 0;
-  width: 100vw; height: 100vh;
-  z-index: 0;
-  opacity: 0;
-  transition: opacity 1.2s ease;
-  pointer-events: none;
-}
-html[data-theme="crimson"] #crimson { opacity: 1; }
 
 /* Silver theme's still galaxy */
 #silver {
@@ -542,13 +507,6 @@ html[data-theme="space"] .sky-label { display: block; }
 .theme-opt.active { border-color: var(--line-strong); }
 .theme-opt small { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
 .swatch { width: 30px; height: 30px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); }
-.swatch.gold { background: radial-gradient(circle at 35% 35%, #fff4d8, #d8b97a 45%, #120f0a 75%); }
-.swatch.crimson {
-  background:
-    repeating-linear-gradient(60deg, rgba(255, 60, 70, 0.35) 0 1px, transparent 1px 7px),
-    repeating-linear-gradient(-60deg, rgba(255, 60, 70, 0.35) 0 1px, transparent 1px 7px),
-    radial-gradient(circle at 35% 35%, #ffd9d6, #ec3440 45%, #0a0102 75%);
-}
 .swatch.silver { background: radial-gradient(circle at 35% 35%, #ffffff, #c4c8d0 40%, #000 75%); }
 .swatch.midnight { background: radial-gradient(circle at 35% 35%, #e3ecff, #5c8cee 45%, #000 75%); }
 .swatch.space {
@@ -823,9 +781,9 @@ html.mac .win-btn.close:hover {
 .skeleton.short { height: 22px; width: 60%; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
-/* ---------- living background (Gold and Midnight) ---------- */
+/* ---------- living background (Midnight) ---------- */
 .aurora { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 1.2s ease; }
-html[data-theme="gold"] .aurora, html[data-theme="midnight"] .aurora { opacity: 1; }
+html[data-theme="midnight"] .aurora { opacity: 1; }
 .aurora i {
   position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%;
   filter: blur(80px); opacity: .22; mix-blend-mode: screen; will-change: transform;

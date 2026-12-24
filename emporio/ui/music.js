@@ -1,15 +1,15 @@
-/* Music theme: whatever is playing on Spotify becomes the theme.
+/* Music theme (the default): whatever is playing on Spotify becomes the theme.
  *
- * - Two layouts, picked with the buttons on the left: the cover as a record
- *   around the orb, or the cover as a floating card with the orb glowing under it.
+ * - Two models, picked with the buttons on the left: Vinyl (the cover as a record
+ *   around the orb) and Album (the cover melting into the background, the orb under it).
  * - Screensaver (the big button under them): everything else goes away and it's
- *   just the song: a big cover and its name on the left, the orb in the middle,
- *   the player on the right. Saying "Emporio" brings the normal screen back,
- *   unless the pin in the corner is on: then he answers and the screensaver stays.
- * - Lyrics (button in the player bar): off → lyrics only → cover + lyrics.
+ *   just the song. It also starts by itself after a minute without using Emporio.
+ *   Saying "Emporio" brings the normal screen back, unless the pin in the corner
+ *   is on: then he answers and the screensaver stays.
+ * - Lyrics: one button, on or off, here and in the screensaver.
  * - The player bar skips, pauses and jumps to any moment of the song.
- * - Colors: soft clouds made from the cover, and the orb, buttons and cards take
- *   its brightest color, lifted so it always reads on the dark background.
+ * - Colors: the background is the cover itself, very soft and slowly turning. The
+ *   orb takes the cover's strongest colors, and the buttons and cards follow.
  */
 (function () {
   const root = document.documentElement;
@@ -46,7 +46,7 @@
   layouts.setAttribute("role", "radiogroup");
   layouts.setAttribute("aria-label", "Music layout");
   layouts.appendChild(el("span", "ml-pill"));
-  const LAYOUTS = [["vinyl", "Vinyl"], ["card", "Cover card"]];
+  const LAYOUTS = [["vinyl", "Vinyl"], ["card", "Album"]];
   for (const [id, name] of LAYOUTS) {
     const b = el("button", "ml-btn", ICON[id] + `<span class="ml-tip">${name}</span>`);
     b.type = "button"; b.dataset.layout = id;
@@ -62,14 +62,20 @@
   center.appendChild(rail);
 
   const disc = el("div", "music-disc");
-  const discImg = el("img"); discImg.alt = "";
-  disc.appendChild(discImg);
+  const discGlow = el("div", "music-disc-glow slot");
+  const discArt = el("div", "spin slot");
+  disc.appendChild(discArt);
   const card = el("div", "music-card");
-  const cardGlow = el("img", "glow"), cardImg = el("img", "art");
-  cardGlow.alt = cardImg.alt = "";
-  card.append(cardGlow, cardImg);
+  const cardGlow = el("div", "glow slot"), cardArt = el("div", "art slot");
+  card.append(cardGlow, cardArt);
   orbWrap.prepend(card);
   orbWrap.prepend(disc);
+  orbWrap.prepend(discGlow);
+  // The small cover next to the song's name while the lyrics are on.
+  const thumb = el("div", "music-thumb");
+  const thumbArt = el("div", "spin slot");
+  thumb.appendChild(thumbArt);
+  center.prepend(thumb);
 
   const lyricsBox = el("div", "lyrics");
   const lyricsTrack = el("div", "lyrics-track");
@@ -83,14 +89,14 @@
     '<span class="mp-time mp-cur">0:00</span>' +
     '<div class="mp-seek" role="slider" tabindex="0" aria-label="Song position"><div class="mp-rail"><b class="mp-fill"></b></div><i class="mp-thumb"></i><span class="mp-hover"></span></div>' +
     '<span class="mp-time mp-dur">0:00</span>' +
-    `<button class="mp-lyrics" type="button" title="Lyrics">${ICON.lyrics}<span class="mp-lbl">Lyrics</span></button>`);
+    `<button class="mp-lyrics" type="button" aria-pressed="false">${ICON.lyrics}<span class="mp-lbl">Lyrics</span></button>`);
   center.appendChild(player);
   const $p = (s) => player.querySelector(s);
 
   // ----- screensaver: cover on the left, orb in the middle, player on the right -----
   const layoutEl = document.querySelector(".layout");
   const svLeft = el("div", "saver-left",
-    '<div class="sv-art"><img class="sv-glow" alt=""><img class="sv-img" alt=""></div>' +
+    '<div class="sv-art"><div class="sv-glow slot"></div><div class="sv-img slot"></div></div>' +
     '<div class="sv-info"><div class="m-now"><span class="m-bars"><i></i><i></i><i></i></span><span class="sv-src">Now playing</span></div>' +
     '<div class="sv-title"></div><div class="sv-artist"></div></div>');
   const svRight = el("div", "saver-right",
@@ -103,13 +109,14 @@
     `<button class="mp-btn sv-btn" data-act="previous" type="button" aria-label="Previous song" title="Previous">${ICON.prev}</button>` +
     `<button class="mp-btn mp-play sv-play" data-act="play_pause" type="button" aria-label="Play or pause" title="Play / pause">${ICON.pause}</button>` +
     `<button class="mp-btn sv-btn" data-act="next" type="button" aria-label="Next song" title="Next">${ICON.next}</button>` +
+    `<button class="mp-lyrics sv-lyrics" type="button" aria-pressed="false" aria-label="Lyrics" title="Lyrics">${ICON.lyrics}</button>` +
     '</div></div>');
   const svCorner = el("div", "saver-corner",
     `<button class="sv-pin" type="button" aria-pressed="false" aria-label="Keep the screensaver when you talk to Emporio">${ICON.pin}<span class="sv-tip">Stay here when I talk</span></button>` +
     `<button class="sv-exit" type="button" aria-label="Leave the screensaver">${ICON.close}<span class="sv-tip">Leave</span></button>`);
   layoutEl.append(svLeft, svRight);
   document.body.appendChild(svCorner);
-  const svImg = svLeft.querySelector(".sv-img"), svGlow = svLeft.querySelector(".sv-glow");
+  const slots = [discArt, discGlow, cardArt, cardGlow, thumbArt, svLeft.querySelector(".sv-img"), svLeft.querySelector(".sv-glow")];
   const svPin = svCorner.querySelector(".sv-pin");
 
   let sender = null;
@@ -121,6 +128,7 @@
   try {
     layout = localStorage.getItem("emporio-music-layout") || "vinyl";
     view = localStorage.getItem("emporio-music-view") || "cover";
+    if (view === "both") view = "lyrics"; // the lyrics always show the cover now
   } catch (_) {}
   if (!LAYOUTS.some(([id]) => id === layout)) layout = "vinyl"; // "Full cover" is gone
 
@@ -139,18 +147,23 @@
   }
   layouts.addEventListener("click", (e) => { const b = e.target.closest(".ml-btn"); if (b) setLayout(b.dataset.layout); });
 
-  const VIEWS = ["cover", "lyrics", "both"];
-  const VIEW_LABEL = { cover: "Lyrics", lyrics: "Lyrics only", both: "Cover + lyrics" };
+  // Lyrics are on or off ("lyrics" or "cover"), and the screensaver follows the same choice.
+  const lyricBtns = [$p(".mp-lyrics"), svRight.querySelector(".mp-lyrics")];
   function setView(v) {
-    if (!VIEWS.includes(v)) return;
+    if (v === "both") v = "lyrics"; // "cover and lyrics": the lyrics view has the cover too
+    if (v !== "cover" && v !== "lyrics") return;
     view = v;
     if (!saver) root.dataset.mview = v;
-    $p(".mp-lbl").textContent = VIEW_LABEL[v];
-    $p(".mp-lyrics").classList.toggle("on", v !== "cover");
+    svRight.classList.toggle("with-lyrics", v === "lyrics");
+    root.dataset.mlyrics = v === "lyrics" ? "1" : "0";
+    for (const b of lyricBtns) {
+      b.classList.toggle("on", v === "lyrics");
+      b.setAttribute("aria-pressed", String(v === "lyrics"));
+    }
     try { localStorage.setItem("emporio-music-view", v); } catch (_) {}
     buildLyrics();
   }
-  $p(".mp-lyrics").addEventListener("click", () => setView(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]));
+  for (const b of lyricBtns) b.addEventListener("click", () => setView(view === "lyrics" ? "cover" : "lyrics"));
 
   // ----- colors -----
   function rgbToHsl(r, g, b) {
@@ -200,14 +213,27 @@
     }));
     list.sort((a, b) => b.n - a.n);
     const vivid = [...list].filter((c) => c.n > 12).sort((a, b) => b.s * Math.sqrt(b.n) - a.s * Math.sqrt(a.n))[0] || list[0];
-    return { main: list.slice(0, 6).map((c) => c.rgb), vivid: vivid.rgb, vividS: vivid.s };
+    // A second strong color with a clearly different hue, for the light on the orb.
+    const hue = rgbToHsl(...vivid.rgb)[0];
+    const apart = (c) => { const d = Math.abs(rgbToHsl(...c.rgb)[0] - hue); return Math.min(d, 1 - d); };
+    const second = list.filter((c) => c.n > 24 && c.s > 0.2 && apart(c) > 0.09).sort((a, b) => b.s * Math.sqrt(b.n) - a.s * Math.sqrt(a.n))[0] || vivid;
+    let light = 0;
+    for (let i = 0; i < px.length; i += 4) light += (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11) / 255;
+    return { main: list.slice(0, 6).map((c) => c.rgb), vivid: vivid.rgb, vividS: vivid.s, second: second.rgb, light: light / (px.length / 4) };
   }
 
   function paletteFrom(cols) {
     const v = cols.vivid;
     const grey = cols.vividS < 0.15;
     const main = cols.main.length ? cols.main : [v];
+    const [h, s] = rgbToHsl(...v);
     return {
+      // The orb wears the cover's color stronger than the buttons do.
+      orb: grey ? withL(v, 0.74) : hslToRgb(h, Math.min(0.95, Math.max(0.55, s * 1.25)), 0.6),
+      orbLight: withL(cols.second || v, 0.74, 0.95),
+      orbDeep: withL(main[1] || v, 0.34, 0.9),
+      // Bright covers get a darker veil, so white text always reads.
+      veil: Math.min(0.55, Math.max(0.12, ((cols.light ?? 0.3) - 0.2) * 0.9)),
       accent: withL(v, grey ? 0.8 : 0.7, 0.85),
       soft: withL(v, 0.86, 0.7),
       glow: withL(v, 0.3, 0.8),
@@ -218,11 +244,15 @@
   }
 
   const DEFAULT = paletteFrom({ main: [[30, 185, 84], [80, 60, 160], [20, 90, 120], [40, 40, 60], [120, 40, 120]], vivid: [30, 215, 96], vividS: 0.7 });
-  let shown = JSON.parse(JSON.stringify(DEFAULT));
+  let shown = DEFAULT;
   let from = shown, to = shown, tweenStart = 0;
-  const TWEEN_MS = 1600;
-  const mix = (a, b, k) => a.map((x, i) => Math.round(x + (b[i] - x) * k));
+  const TWEEN_MS = 1100;
+  const mix = (a, b, k) => Array.isArray(a) ? a.map((x, i) => Math.round(x + (b[i] - x) * k)) : a + (b - a) * k;
 
+  // Repainting every button and card is the slow part, so that happens in a few steps;
+  // the orb and the background are cheap and change on every frame.
+  const VAR_STEPS = 8;
+  let lastStep = -1;
   function applyVars(p) {
     const v = (c) => c.join(", ");
     root.style.setProperty("--accent-rgb", v(p.accent));
@@ -234,62 +264,96 @@
     root.style.setProperty("--m-base", `rgb(${v(p.base)})`);
     if (window.Orb) window.Orb.refreshPalette();
   }
+  function tintOrb(p) {
+    if (window.Orb) window.Orb.setTint(p ? { a: p.orb, s: p.orbLight, d: p.orbDeep, c: p.core } : null);
+  }
   function clearVars() {
     for (const k of ["--accent-rgb", "--soft-rgb", "--glow-rgb", "--core-rgb", "--btn-a", "--btn-b", "--m-base"]) root.style.removeProperty(k);
   }
-  function fadeTo(p) { from = shown; to = p; tweenStart = performance.now(); }
+  function fadeTo(p) { from = shown; to = p; tweenStart = performance.now(); lastStep = -1; }
 
-  // ----- background clouds -----
+  // ----- background: the cover itself, tiny and soft, slowly turning -----
   const bx = bg.getContext("2d");
-  const SCALE = 0.25;
+  const SCALE = 0.08; // it's blurred anyway
   function sizeBg() { bg.width = Math.ceil(innerWidth * SCALE); bg.height = Math.ceil(innerHeight * SCALE); }
   addEventListener("resize", sizeBg);
   sizeBg();
-  const ORBITS = [
-    { x: 0.22, y: 0.28, r: 0.55, ax: 0.12, ay: 0.1, sp: 0.05 },
-    { x: 0.78, y: 0.7, r: 0.6, ax: 0.1, ay: 0.12, sp: 0.04 },
-    { x: 0.7, y: 0.2, r: 0.45, ax: 0.14, ay: 0.08, sp: 0.06 },
-    { x: 0.25, y: 0.8, r: 0.5, ax: 0.1, ay: 0.1, sp: 0.045 },
-    { x: 0.5, y: 0.5, r: 0.4, ax: 0.18, ay: 0.12, sp: 0.035 },
-  ];
-  function drawBg(t) {
-    const w = bg.width, h = bg.height, m = Math.max(w, h);
-    bx.globalCompositeOperation = "source-over";
-    bx.fillStyle = `rgb(${shown.base.join(",")})`;
-    bx.fillRect(0, 0, w, h);
-    bx.globalCompositeOperation = "lighter";
-    ORBITS.forEach((o, i) => {
-      const c = shown.blobs[i % shown.blobs.length];
-      const x = (o.x + Math.sin(t * o.sp + i * 1.7) * o.ax) * w;
-      const y = (o.y + Math.cos(t * o.sp * 1.3 + i) * o.ay) * h;
-      const g = bx.createRadialGradient(x, y, 0, x, y, o.r * m);
-      g.addColorStop(0, `rgba(${c.join(",")},0.85)`);
-      g.addColorStop(1, `rgba(${c.join(",")},0)`);
-      bx.fillStyle = g;
-      bx.fillRect(0, 0, w, h);
+  function tiny(draw) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    draw(c.getContext("2d"), 32);
+    return c;
+  }
+  // With no cover: soft patches of the default colors.
+  const PLAIN = tiny((x, n) => {
+    x.fillStyle = `rgb(${DEFAULT.base.join(",")})`; x.fillRect(0, 0, n, n);
+    DEFAULT.blobs.forEach((c, i) => {
+      const a = i * 1.257, cx = n / 2 + Math.cos(a) * n * 0.32, cy = n / 2 + Math.sin(a) * n * 0.32;
+      const g = x.createRadialGradient(cx, cy, 0, cx, cy, n * 0.42);
+      g.addColorStop(0, `rgba(${c.join(",")},.9)`); g.addColorStop(1, `rgba(${c.join(",")},0)`);
+      x.fillStyle = g; x.fillRect(0, 0, n, n);
     });
+  });
+  let bgNow = PLAIN, bgOld = null, bgStart = 0;
+  const BG_MS = 1400;
+  function setBg(c) { if (c === bgNow) return; bgOld = bgNow; bgNow = c; bgStart = performance.now(); }
+  function paintCover(c, t, alpha) {
+    const w = bg.width, h = bg.height, m = Math.hypot(w, h);
+    const copy = (x, y, size, turn, a) => {
+      bx.save(); bx.globalAlpha = a; bx.translate(x * w, y * h); bx.rotate(turn);
+      bx.drawImage(c, -size / 2, -size / 2, size, size); bx.restore();
+    };
+    const drift = reduced ? 0 : t;
+    copy(0.5, 0.5, m * 1.25, drift * 0.025, alpha);
+    copy(0.78 + Math.sin(drift * 0.05) * 0.08, 0.3, m * 0.7, 2 - drift * 0.04, alpha * 0.5);
+    copy(0.2, 0.75 + Math.cos(drift * 0.045) * 0.08, m * 0.62, 4 + drift * 0.035, alpha * 0.45);
+  }
+  function drawBg(now) {
+    const k = Math.min(1, (now - bgStart) / BG_MS), t = now / 1000;
+    if (k >= 1) bgOld = null;
+    bx.globalAlpha = 1;
+    if (bgOld) paintCover(bgOld, t, 1);
+    paintCover(bgNow, t, bgOld ? k * k * (3 - 2 * k) : 1);
+    bx.globalAlpha = 1;
+    bx.fillStyle = `rgba(0,0,0,${shown.veil})`;
+    bx.fillRect(0, 0, bg.width, bg.height);
   }
 
-  // ----- covers: soft crossfades when the song changes -----
+  // ----- covers: the new one fades in over the old one, so there's never a gap -----
+  const FADE_MS = 900;
   function showArt(src) {
-    const imgs = [discImg, cardImg, cardGlow, svImg, svGlow];
-    if (!src) { for (const i of imgs) i.removeAttribute("src"); return; }
-    for (const i of imgs) swapImg(i, src);
+    for (const box of slots) {
+      const old = [...box.children];
+      if (!src) { old.forEach((i) => i.remove()); continue; }
+      const img = new Image();
+      img.alt = ""; img.src = src;
+      box.appendChild(img);
+      const clean = () => old.forEach((i) => i.remove());
+      if (!old.length || reduced || !img.animate) { clean(); continue; }
+      img.animate([{ opacity: 0, transform: "scale(1.05)" }, { opacity: 1, transform: "scale(1)" }],
+        { duration: FADE_MS, easing: "cubic-bezier(.3,.1,.2,1)" }).onfinish = clean;
+    }
+    root.dataset.mart = src ? "1" : "0";
   }
-  function swapImg(img, src) {
-    if (!img.getAttribute("src") || reduced || !img.animate) { img.src = src; return; }
-    const out = img.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.94)" }],
-      { duration: 260, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
-    out.onfinish = () => {
-      img.src = src;
-      img.animate([{ opacity: 0, transform: "scale(1.04)" }, { opacity: 1, transform: "scale(1)" }],
-        { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" });
-      out.cancel();
-    };
+
+  // A cover, downloaded and with its colors worked out. The next song's is loaded ahead of time.
+  const arts = new Map();
+  function loadArt(url) {
+    if (arts.has(url)) return arts.get(url);
+    const ready = (async () => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return { src: img.src, palette: paletteFrom(coverColors(img)), bg: tiny((x, n) => x.drawImage(img, 0, 0, n, n)) };
+    })();
+    arts.set(url, ready);
+    ready.catch(() => arts.delete(url)); // try again next time
+    while (arts.size > 6) arts.delete(arts.keys().next().value);
+    return ready;
   }
 
   // ----- now playing -----
-  let track = null, lyrics = null, posAt = 0, posMs = 0, lastLine = -2;
+  let track = null, nextTrack = null, lyrics = null, posAt = 0, posMs = 0, lastLine = -2;
   let seeking = null; // ms while dragging the bar
   const fmt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   function position() {
@@ -306,42 +370,55 @@
   }
 
   function setText(node, text) {
-    if (node.textContent === text) return;
+    if (node.textContent === text && (node._want == null || node._want === text)) return;
     if (reduced || !node.animate || !node.textContent) { node.textContent = text; return; }
-    const a = node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 200, fill: "forwards" });
+    node._want = text;
+    const a = node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 140, fill: "forwards" });
     a.onfinish = () => {
-      node.textContent = text;
+      node.textContent = node._want;
       node.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" });
       a.cancel();
     };
   }
 
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  let change = 0; // counts song changes, so a slow cover never lands on a later song
   function setTrack(t) {
     const changed = !track || !t || t.id !== track.id;
     track = t;
     posMs = t ? t.position_ms || 0 : 0;
     posAt = performance.now();
-    setText(head.querySelector(".m-title"), t ? t.title : "Nothing playing");
-    setText(head.querySelector(".m-artist"), t ? t.artist : "Play something on Spotify");
-    setText(svLeft.querySelector(".sv-title"), t ? t.title : "Nothing playing");
-    setText(svLeft.querySelector(".sv-artist"), t ? t.artist : "Play something on Spotify");
     svRight.classList.toggle("idle", !t);
     setPlaying(!!(t && t.playing));
     player.classList.toggle("idle", !t);
-    if (!changed) return;
-    lyrics = null; buildLyrics();
-    if (t && t.art) {
-      const img = new Image();
-      img.onload = () => {
-        showArt(img.src);
-        try { fadeTo(paletteFrom(coverColors(img))); } catch (_) { fadeTo(DEFAULT); }
-      };
-      img.onerror = () => { showArt(""); fadeTo(DEFAULT); };
-      img.src = t.art;
-    } else {
-      showArt("");
-      fadeTo(DEFAULT);
+    if (!t) {
+      for (const b of bars) {
+        b.cur.textContent = b.dur.textContent = "0:00";
+        b.fill.style.width = "0";
+        b.thumb.style.left = "0";
+      }
     }
+    if (changed) showSong(t);
+  }
+
+  // The name, cover and colors change together, as soon as the cover is here.
+  async function showSong(t) {
+    const mine = ++change;
+    lyrics = null; buildLyrics();
+    const art = t && t.art ? loadArt(t.art) : null;
+    if (art) await Promise.race([art.catch(() => {}), wait(450)]);
+    if (mine !== change) return;
+    const title = t ? t.title : "Nothing playing", artist = t ? t.artist : "Play something on Spotify";
+    setText(head.querySelector(".m-title"), title);
+    setText(head.querySelector(".m-artist"), artist);
+    setText(svLeft.querySelector(".sv-title"), title);
+    setText(svLeft.querySelector(".sv-artist"), artist);
+    let found = null;
+    try { found = art && await art; } catch (_) {}
+    if (mine !== change) return;
+    showArt(found ? found.src : "");
+    fadeTo(found ? found.palette : DEFAULT);
+    setBg(found ? found.bg : PLAIN);
   }
 
   // ----- player bar -----
@@ -361,6 +438,12 @@
       return;
     }
     send({ type: "music_control", action: act });
+    // The next song is usually known already: show it now, Spotify catches up in a moment.
+    if (act === "next" && nextTrack) {
+      const t = nextTrack;
+      nextTrack = null;
+      setTrack({ ...t, position_ms: 0, playing: true });
+    }
   }
   player.addEventListener("click", onPlayerClick);
   svRight.addEventListener("click", onPlayerClick);
@@ -415,31 +498,38 @@
   // ----- lyrics: a scrolling column, the line being sung in the middle -----
   function setLyrics(l) { lyrics = l; buildLyrics(); }
 
+  let noteTimer = 0;
   function buildLyrics() {
     lastLine = -2;
+    clearTimeout(noteTimer);
     lyricsTrack.replaceChildren();
     lyricsBox.classList.remove("note");
-    const add = (text, cls) => { const d = el("div", "ln" + (cls ? " " + cls : "")); d.textContent = text; lyricsTrack.appendChild(d); return d; };
     if (!track) return;
-    let note = "";
-    if (!lyrics) note = "Finding the lyrics…";
-    else if (lyrics.instrumental) note = "♪  Instrumental  ♪";
-    else if (!lyrics.lines || !lyrics.lines.length) note = "No lyrics for this song";
-    if (note) { lyricsBox.classList.add("note"); add(note, "now"); centerLyrics(true); return; }
-    lyrics.lines.forEach((l, i) => {
-      const d = add(l.text || "♪", "");
+    const note = (text) => {
+      lyricsBox.classList.add("note");
+      lyricsTrack.replaceChildren(Object.assign(el("div", "ln now"), { textContent: text }));
+      lyricsTrack.style.removeProperty("--y");
+    };
+    // They usually arrive in a moment, so only say so if it takes a while.
+    if (!lyrics) { noteTimer = setTimeout(() => { if (!lyrics && track) note("Finding the lyrics…"); }, 900); return; }
+    if (lyrics.instrumental) { note("Instrumental"); return; }
+    if (!lyrics.lines || !lyrics.lines.length) { note("No lyrics for this song"); return; }
+    lyrics.lines.forEach((l) => {
+      const d = el("div", "ln");
+      if (l.text) d.textContent = l.text;
+      else { d.classList.add("gap"); d.innerHTML = "<i></i><i></i><i></i>"; } // nobody singing
       if (lyrics.synced) {
-        d.title = fmt(l.t);
+        d.classList.add("tap");
         d.addEventListener("click", () => {
           posMs = l.t; posAt = performance.now();
           send({ type: "music_control", action: "seek", position_ms: l.t });
           lastLine = -2;
         });
-        d.classList.add("tap");
       }
-      d.dataset.i = i;
+      lyricsTrack.appendChild(d);
     });
     centerLyrics(true);
+    if (!reduced && lyricsTrack.animate) lyricsTrack.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 });
   }
 
   // Which line is being sung: synced lyrics by time, plain ones spread over the song.
@@ -455,24 +545,23 @@
     return Math.min(lyrics.lines.length - 1, Math.floor((p / track.duration_ms) * lyrics.lines.length));
   }
 
+  // The line being sung sits a little above the middle. The lines follow it one after
+  // another, like a soft wave, and get dimmer the further away they are.
   function centerLyrics(force) {
-    if (view === "cover" || lyricsBox.classList.contains("note")) {
-      lyricsTrack.style.transform = "";
-      return;
-    }
+    if (view === "cover" || !lyrics || lyricsBox.classList.contains("note")) return;
     const i = currentLine();
     if (!force && i === lastLine) return;
     lastLine = i;
-    const lines = lyricsTrack.children;
+    const lines = lyricsTrack.children, at = Math.max(i, 0);
     for (let k = 0; k < lines.length; k++) {
+      const away = Math.abs(k - at);
       lines[k].classList.toggle("now", k === i);
-      lines[k].classList.toggle("past", k < i);
-      lines[k].classList.toggle("far", Math.abs(k - Math.max(i, 0)) > 2);
+      lines[k].dataset.away = Math.min(away, 4);
+      lines[k].style.transitionDelay = force || k < at || away > 7 ? "0s" : `${away * 0.035}s`;
     }
-    const target = lines[Math.max(i, 0)];
+    const target = lines[at];
     if (!target) return;
-    const y = target.offsetTop + target.offsetHeight / 2 - lyricsBox.clientHeight / 2;
-    lyricsTrack.style.transform = `translateY(${-y}px)`;
+    lyricsTrack.style.setProperty("--y", `${Math.round(lyricsBox.clientHeight * 0.42 - target.offsetTop - target.offsetHeight / 2)}px`);
   }
   addEventListener("resize", () => centerLyrics(true));
 
@@ -513,11 +602,14 @@
       root.dataset.mlayout = layout === "vinyl" ? "vinyl" : "none";
       root.dataset.mview = "cover";
       root.dataset.msaver = "1";
+      svRight.insertBefore(lyricsBox, svRight.querySelector(".sv-player"));
       tickClock();
+      requestAnimationFrame(() => centerLyrics(true));
     }, STEP_MS);
   }
   // Out: the screensaver fades, then the normal Music screen comes back as it was.
   function exitSaver() {
+    touched();
     if (!saver) return;
     saver = false;
     clearTimeout(saverTimer);
@@ -529,6 +621,7 @@
     saverTimer = setTimeout(() => {
       root.classList.remove("msaver-leaving");
       delete root.dataset.msaver;
+      caption.after(lyricsBox);
       root.dataset.mlayout = layout;
       root.dataset.mview = view;
       root.classList.add("msaver-back");
@@ -541,11 +634,35 @@
     clearTimeout(saverTimer);
     root.classList.remove("msaver-out", "msaver-leaving", "msaver-back");
     delete root.dataset.msaver;
+    caption.after(lyricsBox);
   }
   saverBtn.addEventListener("click", enterSaver);
   svCorner.querySelector(".sv-exit").addEventListener("click", exitSaver);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && saver) exitSaver(); });
   setPinned(pinned);
+  // A click anywhere that isn't a control leaves it too.
+  document.addEventListener("click", (e) => {
+    if (saver && root.dataset.msaver && !e.target.closest("button, .mp-seek, .sv-player, .ln, .panel-layer, .topbar")) exitSaver();
+  });
+
+  // It starts by itself after a minute without touching or talking to Emporio.
+  const IDLE_MS = 60000;
+  let lastUse = performance.now(), mouse = null;
+  function touched() { lastUse = performance.now(); }
+  for (const ev of ["pointerdown", "keydown", "wheel"]) addEventListener(ev, touched, { passive: true });
+  addEventListener("pointermove", (e) => {
+    // A mouse shaking on the desk with the bass doesn't count.
+    if (mouse && Math.hypot(e.clientX - mouse.x, e.clientY - mouse.y) < 6) return;
+    mouse = { x: e.clientX, y: e.clientY };
+    touched();
+  }, { passive: true });
+  function restIfIdle(now) {
+    if (saver || !track || now - lastUse < IDLE_MS) return;
+    const busy = ["thinking", "speaking", "hearing"].includes(window.Orb && window.Orb.state) && now - lastUse < IDLE_MS * 3;
+    const input = document.getElementById("input");
+    if (busy || (input && input.value) || document.querySelector(".panel-layer.open, .theme-pop.open")) return;
+    enterSaver();
+  }
 
   // ----- loop -----
   let active = false, raf = 0, lastDraw = 0;
@@ -553,18 +670,16 @@
     raf = requestAnimationFrame(frame);
     if (now - lastDraw < 33) return;
     lastDraw = now;
-    const k = Math.min(1, (now - tweenStart) / TWEEN_MS);
     if (from !== to) {
-      const e = k * k * (3 - 2 * k);
-      shown = {
-        accent: mix(from.accent, to.accent, e), soft: mix(from.soft, to.soft, e), glow: mix(from.glow, to.glow, e),
-        core: mix(from.core, to.core, e), base: mix(from.base, to.base, e),
-        blobs: to.blobs.map((b, i) => mix(from.blobs[i % from.blobs.length], b, e)),
-      };
-      applyVars(shown);
+      const k = Math.min(1, (now - tweenStart) / TWEEN_MS), e = k * k * (3 - 2 * k);
+      shown = k >= 1 ? to : Object.fromEntries(Object.keys(to).map((n) =>
+        [n, n === "blobs" ? to.blobs : mix(from[n], to[n], e)]));
+      tintOrb(shown);
+      const step = Math.floor(k * VAR_STEPS);
+      if (step !== lastStep) { lastStep = step; applyVars(shown); }
       if (k >= 1) from = to;
     }
-    drawBg(now / 1000);
+    drawBg(now);
     if (track) {
       const p = seeking != null ? seeking : position();
       const pct = track.duration_ms ? (p / track.duration_ms) * 100 : 0;
@@ -576,7 +691,7 @@
         b.seek.setAttribute("aria-valuenow", String(Math.round(p / 1000)));
       }
     }
-    if (saver) tickClock();
+    if (saver) tickClock(); else restIfIdle(now);
     centerLyrics(false);
   }
 
@@ -588,17 +703,24 @@
       if (on === active) return;
       active = on;
       cancelAnimationFrame(raf);
-      if (on) { applyVars(shown); setLayout(layout); setView(view); raf = requestAnimationFrame(frame); }
-      else { resetSaver(); setLayout(layout); setView(view); clearVars(); if (window.Orb) window.Orb.refreshPalette(); }
+      touched();
+      if (on) { applyVars(shown); tintOrb(shown); setLayout(layout); setView(view); raf = requestAnimationFrame(frame); }
+      else { resetSaver(); setLayout(layout); setView(view); clearVars(); tintOrb(null); if (window.Orb) window.Orb.refreshPalette(); }
     },
     // You said "Emporio": back to the normal screen, unless the pin keeps the screensaver.
-    called() { if (saver && !pinned) exitSaver(); },
+    called() { touched(); if (saver && !pinned) exitSaver(); },
+    // He's answering, or something was said: not idle.
+    touched,
     setSaver(on) { if (on) enterSaver(); else exitSaver(); },
     get saver() { return saver; },
     setPinned,
     update(msg) {
       if ("track" in msg) setTrack(msg.track);
       if ("lyrics" in msg) setLyrics(msg.lyrics);
+      if ("next" in msg) {
+        nextTrack = msg.next;
+        if (nextTrack && nextTrack.art) loadArt(nextTrack.art).catch(() => {});
+      }
     },
     setView,
     setLayout,
@@ -606,6 +728,7 @@
     // For checks and pictures.
     _palette: () => shown,
     // Jump straight to the new colors.
-    _settle() { from = to; shown = to; applyVars(shown); drawBg(performance.now() / 1000); centerLyrics(true); },
+    _settle() { from = to; shown = to; applyVars(shown); tintOrb(shown); bgStart = -1e9; drawBg(performance.now()); centerLyrics(true); },
+    _rest() { lastUse = -1e9; },
   };
 })();

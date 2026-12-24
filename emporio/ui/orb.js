@@ -15,6 +15,9 @@
     setState(s) { this.state = s; },
     speak(env, rate) { this.speech = { env, rate, start: performance.now() }; },
   };
+  // The Music theme hands the orb its own colors; null goes back to the theme's.
+  Orb.tint = null;
+  Orb.setTint = function (t) { Orb.tint = t; Orb.refreshPalette(); };
   window.Orb = Orb;
 
   let W = 0, H = 0, dpr = 1;
@@ -53,6 +56,10 @@
   };
   // Theme colors, re-read when the theme changes.
   Orb.refreshPalette = function () {
+    if (Orb.tint) {
+      Object.assign(palette, { gold: Orb.tint.a, soft: Orb.tint.s, deep: Orb.tint.d, core: Orb.tint.c });
+      return;
+    }
     palette.gold = readVar("--accent-rgb", palette.gold);
     palette.soft = readVar("--soft-rgb", palette.soft);
     palette.deep = readVar("--glow-rgb", palette.deep);

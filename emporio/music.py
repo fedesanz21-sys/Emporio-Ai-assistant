@@ -1,9 +1,9 @@
 """What's playing right now, for the Music theme: song, artist, cover and lyrics.
 
 Where the song comes from, best first:
-1. Spotify's Web API, when connect_spotify was run (any computer; gives the cover
-   and the exact position in the song).
-2. The Spotify app on a Mac, through AppleScript (no sign-in needed).
+1. The Spotify app on a Mac, through AppleScript (no sign-in needed, answers at once).
+2. Spotify's Web API, when connect_spotify was run (any computer; also sees music
+   playing on a phone, and knows the next song).
 3. Windows' media controls (song and artist; the cover is looked up).
 
 Lyrics come from LRCLIB (free, no account), with timestamps when it has them so
@@ -147,11 +147,33 @@ def _windows() -> dict[str, Any] | None:
     return best
 
 
+def up_next() -> dict[str, Any] | None:
+    """The song after this one, when Spotify is connected and tells us. None if not."""
+    from . import spotify
+
+    if not spotify.configured():
+        return None
+    resp = spotify._call("GET", "/me/player/queue")
+    if resp.status_code != 200:
+        return None
+    queue = resp.json().get("queue") or []
+    return from_web_api({"item": queue[0], "is_playing": True}) if queue else None
+
+
 def now_playing() -> dict[str, Any] | None:
     """The song playing (or paused) right now, or None."""
-    track = _web_api()
-    if track is False:
-        track = _mac() if IS_MAC else _windows()
+    # The Spotify app on this Mac answers at once; the website is only needed when
+    # the music is playing somewhere else (a phone, a speaker).
+    here = _mac() if IS_MAC else None
+    if here and here["playing"]:
+        track: Any = here
+    else:
+        track = _web_api()
+        if track is False:
+            track = here if IS_MAC else _windows()
+        track = track or here
+    if track and track is here:
+        track["local"] = True
     if track and not track.get("art_url"):
         track["art_url"] = find_cover(track["title"], track["artist"])
     return track or None
@@ -181,18 +203,18 @@ def find_cover(title: str, artist: str) -> str:
 
 
 _art_lock = threading.Lock()
-_art: tuple[str, bytes, str] | None = None  # (url, bytes, content type)
+_art: dict[str, tuple[bytes, str]] = {}  # the last few covers: url -> (bytes, content type)
+_ART_KEEP = 4
 
 
 def cover_bytes(url: str) -> tuple[bytes, str] | None:
-    """The cover image itself, kept for the song playing (the page reads its colors,
+    """The cover image itself, kept for the last few songs (the page reads its colors,
     which only works when the picture comes from Emporio's own server)."""
-    global _art
     if not url.startswith("https://"):
         return None
     with _art_lock:
-        if _art and _art[0] == url:
-            return _art[1], _art[2]
+        if url in _art:
+            return _art[url]
     try:
         resp = requests.get(url, timeout=8, headers=_UA)
         resp.raise_for_status()
@@ -203,7 +225,9 @@ def cover_bytes(url: str) -> tuple[bytes, str] | None:
     if not kind.startswith("image/"):
         return None
     with _art_lock:
-        _art = (url, resp.content, kind)
+        _art[url] = (resp.content, kind)
+        while len(_art) > _ART_KEEP:
+            del _art[next(iter(_art))]
     return resp.content, kind
 
 

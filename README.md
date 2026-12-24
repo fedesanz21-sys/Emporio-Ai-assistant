@@ -27,8 +27,8 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | "Emporio, what should I work on today?" | He opens your projects board and suggests the next step. |
 | "Emporio, add a project: history essay, due Friday." | He adds it to your board. |
 | "Emporio, how's my Mac doing?" | CPU, memory, disk, battery and what's using the most. |
-| "Emporio, switch to space mode." / "crimson mode" / "music mode" | Changes the theme. |
-| "Emporio, show the lyrics." / "hide the lyrics" / "cover and lyrics" | Music theme: picks how the song is shown. |
+| "Emporio, switch to space mode." / "silver mode" / "music mode" | Changes the theme. |
+| "Emporio, show the lyrics." / "hide the lyrics" / "screensaver" | Music theme: lyrics on or off, or just the song. |
 | "Emporio, concentrate mode." / "modo concentración" | Switches to the Midnight theme and plays your **Lock In** playlist on Spotify. |
 | "Emporio, close that." | Closes the investments or projects page. |
 | "Emporio, play Passionfruit by Drake." / "ponme Tusa" | Finds the song and starts playing it on Spotify (no Premium needed). |
@@ -47,11 +47,14 @@ When new homework shows up in Classroom or a new important email arrives, it sho
 
 ## Themes
 Click **Theme** at the bottom right (or ask him):
-- **Gold**: black and champagne gold.
+- **Music** (the default): the song playing on Spotify becomes the theme. The background is the cover itself, very soft and slowly turning, and the orb, clock, buttons and cards take its colors. Two buttons on the left pick the model: **Vinyl** (the cover as a spinning record with the orb in its middle) and **Album** (the cover melting into the background with the orb under it).
+  - **Lyrics**: one button in the player bar, on or off. The words fill the middle of the screen with the line being sung lit up. Click a line to jump to it. You can also say "show the lyrics" or "hide the lyrics".
+  - **Screensaver**: the big button on the left leaves only the song: cover, orb, clock and player, plus the lyrics if they're on. It also starts by itself after a minute without using Emporio while a song is on. Say "Emporio" or click the background to come back. The pin in the corner keeps it on while he answers.
+  - The player bar has previous, play/pause and next, and a bar you can click or drag. With `connect_spotify` done, the next song's cover and lyrics are loaded ahead of time, so skipping changes the screen right away.
+  - It reads the Spotify app on your Mac directly (no sign-in needed). Lyrics come from LRCLIB, a free lyrics library, so a few songs may have none.
 - **Midnight**: all black with a blue orb.
-- **Crimson**: red and black, with a living honeycomb pattern. Waves of light run across it by themselves, the cells glow around your cursor, and a click sends out a ripple.
+- **Silver**: all black, with a galaxy and a silver orb.
 - **Space**: the real sky over your city right now, with stars, constellations, the Moon and planets in their true positions. It updates as the night goes on. Hover over a star, planet or constellation line to see its name, what kind of star it is, how far away it is, and a fun fact. Stars are drawn even in daytime, as if the sky were dark.
-- **Music**: the song playing on Spotify becomes the theme. The background is moving clouds in the cover's colors, and the orb, clock, buttons and cards change to match each song. Three buttons on the left pick the layout: **Vinyl** (the cover as a spinning record with the orb in its middle), **Full cover** (the cover fills the whole background) and **Cover card** (the cover floating with the orb glowing under it). The player bar at the bottom has previous, play/pause and next, and a bar you can click or drag to jump to any moment. Its **Lyrics** button switches between lyrics off, lyrics only (no picture, the words are the theme) and cover plus lyrics; click a lyric line to jump to it. The line being sung is highlighted. You can also say "music mode", "show the lyrics", "hide the lyrics" or "cover and lyrics". It reads the Spotify app on your Mac directly (no sign-in needed); with `connect_spotify` it works on Windows too. Lyrics come from LRCLIB, a free lyrics library, so a few songs may have none.
 
 **Privacy:** the microphone is processed on your Mac. Nothing is sent anywhere unless you say "Emporio" (or answer yes or no when he asks about sending an email). The **Mic** button in the app turns the microphone off completely.
 
@@ -142,7 +145,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 
 ## Using the app
 - **Mic on / Mic off**: turns listening on or off.
-- **Theme**: Gold, Midnight, Space, Crimson or Music.
+- **Theme**: Music, Midnight, Silver or Space.
 - **Stop** (or the Esc key): makes him stop talking.
 - Type in the box if you don't want to talk.
 - **Green dot** (or F11): full screen. The red and yellow dots at the top left close and minimize, like any Mac app.
@@ -200,13 +203,12 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 - `emporio/classroom_mail.py`: homework from Classroom's notification emails (for schools that block Classroom)
 - `emporio/weather.py`, `emporio/investments.py`, `emporio/projects.py`, `emporio/spotify.py`: the v2 features
 - `emporio/quick.py`: instant commands; `emporio/focus.py`: concentrate mode
-- `emporio/ui/crimson.js`: the animated Crimson background
 - `emporio/ui/sky.js`: the live sky (star data from the d3-celestial project, BSD license, see `ui/SKY-DATA-LICENSE.txt`)
 - `emporio/ui/`: the app's design
 - `data/`: your sign-ins, memory and logs (private, stays on your Mac)
 
 ## Emporio on your phone
-`web/` is Emporio as a phone app (a web app you add to your Home Screen), and `api/chat.js` is its brain, which runs on Vercel. Tap the orb and talk, or type. He answers out loud, with the same four themes. On the phone he can chat, check the weather, open Spotify (Lock In included), switch themes and remember things. Opening apps on your Mac, Gmail and Classroom stay in the Mac version.
+`web/` is Emporio as a phone app (a web app you add to your Home Screen), and `api/chat.js` is its brain, which runs on Vercel. Tap the orb and talk, or type. He answers out loud, with the Midnight and Space themes. On the phone he can chat, check the weather, open Spotify (Lock In included), switch themes and remember things. Opening apps on your Mac, Gmail and Classroom stay in the Mac version.
 
 **Put it online (once):**
 1. On vercel.com: **Add New → Project**, import this repo, click **Deploy**.

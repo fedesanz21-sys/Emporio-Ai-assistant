@@ -215,7 +215,7 @@ def _core():
 
 def test_theme_via_voice_persists():
     e = _core()
-    assert e.theme == "gold"
+    assert e.theme == "music"  # the default
     brain_mod.run_tool("set_theme", {"theme": "space"})
     assert e.theme == "space" and e.sent[-1] == {"type": "theme", "theme": "space"}
     assert _core().theme == "space"  # survives a restart
