@@ -422,3 +422,53 @@ def test_old_follow_up_setting_is_switched_off_once(monkeypatch, tmp_path):
     env.write_text("FOLLOW_UP_SECONDS=8\n")  # your own choice, later
     config._migrate_settings()
     assert env.read_text() == "FOLLOW_UP_SECONDS=8\n"
+
+
+class Remover:
+    song_gone = True
+
+    def stop(self):
+        self.stopped = True
+
+
+def test_song_taken_out_is_like_no_song():
+    """The Mac plays a song but he doesn't hear it: a quiet room, and no waiting for the AI
+    to listen to the recording."""
+    r = Room("Emporio, what time is it?", music=True)
+    r.song, r.ducks, r.e._remover, sure = HUSH, False, Remover(), []
+    r.e.on_heard = lambda text, lang, audio, accurate: (r.heard.append(text), sure.append(accurate))
+    r.play(7)
+    r.name()
+    r.play(1, LOUD)
+    assert r.play(3) < 0.45 and sure == [True]
+
+
+def test_what_is_left_of_a_very_loud_song_gets_a_second_listen():
+    r = Room("Emporio, what time is it?", music=True)
+    r.song, r.ducks, r.e._remover, sure = LOUD / 3, False, Remover(), []
+    r.e.on_heard = lambda text, lang, audio, accurate: (r.heard.append(text), sure.append(accurate))
+    r.play(7)
+    r.name()
+    assert r.e._cap.noisy and not r.e._cap.music
+
+
+def test_song_taken_out_makes_him_easier_to_interrupt():
+    r = Room("Emporio, stop.")
+    r.e.pause()
+    r.name(0.9)
+    assert "interrupt" not in r.log
+    r.e._remover = Remover()
+    r.name(0.9)
+    assert "interrupt" in r.log
+
+
+def test_trouble_with_the_song_never_makes_him_deaf():
+    class Broken(Remover):
+        def clean(self, frame, when, wait):
+            raise RuntimeError("no")
+
+    r = Room("Emporio.")
+    broken = r.e._remover = Broken()
+    frame = np.zeros(ears_mod.FRAME, np.float32)
+    assert r.e._without_song(frame, 1.0) is frame
+    assert r.e._remover is None and broken.stopped

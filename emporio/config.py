@@ -124,6 +124,8 @@ class Settings:
     # Seconds after Emporio speaks during which you can answer without saying his name.
     # 0: he only ever answers to his name.
     follow_up_seconds: float = field(default_factory=lambda: _float("FOLLOW_UP_SECONDS", 0.0))
+    # Take what the Mac itself is playing out of what the microphone hears (macOS 14.2+).
+    cancel_music: bool = field(default_factory=lambda: _bool("CANCEL_MUSIC", True))
     # Turn Spotify / Music down the moment he hears his name, so the song's lyrics don't
     # get mixed into what you say. The music comes back when he's done.
     duck_music: bool = field(default_factory=lambda: _bool("DUCK_MUSIC", True))

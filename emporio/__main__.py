@@ -106,6 +106,10 @@ def _check() -> int:
         line(True, f"Microphone: {dev['name']}")
     except Exception as exc:
         line(False, "Microphone", str(exc))
+    if settings.cancel_music and sys.platform == "darwin":
+        from .echo import try_mac_sound
+
+        line(*try_mac_sound())
     return 0 if ok else 1
 
 
