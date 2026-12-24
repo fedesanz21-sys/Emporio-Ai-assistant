@@ -40,9 +40,9 @@ def create_app(emporio: Emporio) -> FastAPI:
         return FileResponse(UI_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/music/art")
-    async def music_art():
-        # Only ever the cover of the song playing now: not a way to fetch any address.
-        found = await asyncio.to_thread(emporio.music_art)
+    async def music_art(v: str = ""):
+        # Only ever the cover of the song playing now or next: not a way to fetch any address.
+        found = await asyncio.to_thread(emporio.music_art, v)
         if not found:
             return Response(status_code=404)
         data, kind = found

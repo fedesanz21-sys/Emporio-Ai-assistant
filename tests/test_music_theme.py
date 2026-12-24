@@ -110,7 +110,22 @@ def test_music_is_a_theme():
     assert "music" in core.THEMES
 
 
+class _RightAway:
+    """A thread that does its work on start, so tests see the result."""
+
+    def __init__(self, target, args=(), **kw):
+        self.start = lambda: target(*args)
+
+
 class _FakeMusic:
+    following = None
+
+    def up_next(self):
+        return dict(self.following) if self.following else None
+
+    def cover_bytes(self, url):
+        return b"x", "image/jpeg"
+
     def __init__(self):
         self.track = None
         self.lyric_calls = 0
@@ -128,6 +143,7 @@ def test_music_loop_sends_song_then_lyrics_then_only_changes(monkeypatch):
     e.music = {"track": None, "lyrics": None}
     sent = []
     e.broadcast = sent.append
+    monkeypatch.setattr(core.threading, "Thread", _RightAway)
     m = _FakeMusic()
     m.track = {"id": "1", "title": "A", "artist": "B", "art_url": "https://x/y.jpg",
                "position_ms": 0, "duration_ms": 100000, "playing": True}
@@ -224,3 +240,127 @@ def test_calling_him_tells_the_screen(monkeypatch):
     app._on_heard("just the song", False)
     assert sent == [{"type": "called"}, {"type": "called"}]
     assert asked == ["what time is it"]
+
+
+# ------------------------------------------------------------ quick song changes
+
+
+def _music_core(monkeypatch):
+    import threading
+
+    e = core.Emporio.__new__(core.Emporio)
+    e.music = {"track": None, "lyrics": None, "next": None}
+    e._music_lock = threading.Lock()
+    e.sent = []
+    e.broadcast = e.sent.append
+    monkeypatch.setattr(core.threading, "Thread", _RightAway)
+    return e
+
+
+def _song(n, **kw):
+    return {"id": n, "title": n, "artist": "B", "art_url": f"https://x/{n}.jpg",
+            "position_ms": 0, "duration_ms": 100000, "playing": True, **kw}
+
+
+def test_next_song_is_ready_before_it_plays(monkeypatch):
+    e, m = _music_core(monkeypatch), _FakeMusic()
+    m.track, m.following = _song("1"), _song("2")
+    e._music_tick(m)
+    ready = e.sent[-1]["next"]
+    assert ready["id"] == "2" and ready["art"].startswith("/music/art?v=")
+    assert m.lyric_calls == 2  # this song's and the next one's
+    asked = []
+    monkeypatch.setattr(music, "cover_bytes", lambda url: asked.append(url) or (b"x", "image/jpeg"))
+    e.music_art(ready["art"].split("=")[1])
+    e.music_art(e.music["track"]["art"].split("=")[1])
+    e.music_art("something-else")
+    assert asked == ["https://x/2.jpg", "https://x/1.jpg", "https://x/1.jpg"]
+
+
+def test_slow_lyrics_never_land_on_a_later_song(monkeypatch):
+    e, m = _music_core(monkeypatch), _FakeMusic()
+    e.music = {"track": _song("2"), "lyrics": None, "next": None}
+    e._music_extras(m, _song("1"))
+    assert e.sent == [] and e.music["lyrics"] is None
+
+
+def test_a_skip_that_did_nothing_puts_the_page_right(monkeypatch):
+    e = _music_core(monkeypatch)
+    e.music["track"] = _song("1")
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    monkeypatch.setattr(music, "control", lambda *a: True)
+    monkeypatch.setattr(music, "now_playing", lambda: _song("1"))
+    e._music_control({"action": "next"})
+    assert e.sent[-1]["type"] == "music" and e.sent[-1]["track"]["id"] == "1"
+
+
+def test_looks_sooner_when_the_song_is_ending():
+    e = core.Emporio.__new__(core.Emporio)
+    e.music = {"track": None}
+    assert e._music_wait() == core._MUSIC_POLL_WEB_S
+    now = core.time.monotonic()
+    e.music = {"track": _song("1", local=True, _at=now)}
+    assert e._music_wait() == core._MUSIC_POLL_S
+    e.music = {"track": _song("1", position_ms=99700, _at=now)}
+    assert 0.3 < e._music_wait() < 0.5
+
+
+def test_a_mac_asks_its_own_spotify_first(monkeypatch):
+    monkeypatch.setattr(music, "IS_MAC", True)
+    monkeypatch.setattr(music, "_mac", lambda: _song("here"))
+    monkeypatch.setattr(music, "_web_api", lambda: pytest.fail("no need for the website"))
+    found = music.now_playing()
+    assert found["id"] == "here" and found["local"]
+    # Paused here but playing on the phone: show the phone's song.
+    monkeypatch.setattr(music, "_mac", lambda: _song("here", playing=False))
+    monkeypatch.setattr(music, "_web_api", lambda: _song("phone"))
+    assert music.now_playing()["id"] == "phone"
+    for nothing in (None, False):
+        monkeypatch.setattr(music, "_web_api", lambda: nothing)
+        assert music.now_playing()["id"] == "here"
+
+
+def test_up_next_reads_the_queue(monkeypatch):
+    from emporio import spotify
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"queue": [{"uri": "u2", "name": "Two", "artists": [{"name": "B"}], "album": {}}]}
+
+    monkeypatch.setattr(spotify, "configured", lambda: True)
+    monkeypatch.setattr(spotify, "_call", lambda *a, **k: R())
+    assert music.up_next()["title"] == "Two"
+    R.status_code = 403
+    assert music.up_next() is None
+
+
+# ------------------------------------------------------------ the looks
+
+
+def test_music_is_the_default_and_gold_and_crimson_are_gone(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from emporio import brain, focus, free_brain
+
+    assert core.THEMES == focus.THEMES == ("music", "midnight", "silver", "space")
+    ui = Path(core.__file__).parent / "ui"
+    page = (ui / "index.html").read_text(encoding="utf-8") + (ui / "app.js").read_text(encoding="utf-8")
+    for gone in ("gold", "crimson"):
+        assert f'data-theme-opt="{gone}"' not in page and f'"{gone}"' not in page
+        assert gone not in free_brain._EN_THEME and gone not in brain.system_prompt()
+        assert quick.match(f"Emporio, {gone} mode") is None
+    assert not (ui / "crimson.js").exists()
+
+    class S:
+        ui_state_file = tmp_path / "ui.json"
+
+    monkeypatch.setattr(core, "settings", S)
+    e = core.Emporio.__new__(core.Emporio)
+    assert e._load_theme() == "music"
+    for old in ('{"theme": "gold"}', '{"theme": "midnight"}', "[]", "oops"):
+        S.ui_state_file.write_text(old)
+        assert e._load_theme() == "music"  # everyone starts on it once
+    S.ui_state_file.write_text('{"theme": "space", "version": 2}')
+    assert e._load_theme() == "space"  # and then your choice stays

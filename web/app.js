@@ -3,8 +3,8 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const THEMES = ["gold", "midnight", "space", "crimson"];
-  const THEME_COLOR = { gold: "#060608", midnight: "#000000", space: "#02030a", crimson: "#050102" };
+  const THEMES = ["midnight", "space"];
+  const THEME_COLOR = { midnight: "#000000", space: "#02030a" };
 
   // ------------------------------------------------------------ storage
   const store = {
@@ -47,7 +47,6 @@
     document.documentElement.dataset.theme = t;
     document.querySelector('meta[name="theme-color"]').setAttribute("content", THEME_COLOR[t]);
     if (save) store.set("theme", t);
-    window.Crimson && window.Crimson.setActive(t === "crimson");
     Stars.setActive(t === "space");
     requestAnimationFrame(() => window.Orb && window.Orb.refreshPalette());
     document.querySelectorAll("#themeSheet .opt").forEach((b) => b.classList.toggle("on", b.dataset.theme === t));
@@ -501,7 +500,8 @@
   });
 
   // ------------------------------------------------------------ start
-  applyTheme(store.get("theme", "gold"), false);
+  applyTheme("midnight", false); // the default, and what a look that's gone falls back to
+  applyTheme(store.get("theme", "midnight"), false);
   renderAll();
   tick();
   setInterval(tick, 15000);

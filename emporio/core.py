@@ -22,8 +22,11 @@ log = logging.getLogger("emporio.core")
 
 _WIDGET_REFRESH_S = 5 * 60
 _WEATHER_REFRESH_S = 20 * 60
-THEMES = ("gold", "midnight", "silver", "space", "crimson", "music")
-_MUSIC_POLL_S = 2.0
+THEMES = ("music", "midnight", "silver", "space")
+_THEMES_VERSION = 2  # 2: Music became the default look
+# The Spotify app on this Mac answers right away, so ask it often. Spotify's website is asked less.
+_MUSIC_POLL_S = 0.8
+_MUSIC_POLL_WEB_S = 2.0
 
 # Startup lines by time of day. {u} is the user's name.
 _GREETINGS = {
@@ -84,7 +87,7 @@ class Emporio:
         self.weather: dict[str, Any] = {}
         self.panel: dict[str, Any] | None = None
         # The Music theme's song: only looked up while that theme is on.
-        self.music: dict[str, Any] = {"track": None, "lyrics": None}
+        self.music: dict[str, Any] = {"track": None, "lyrics": None, "next": None}
         self._music_on = threading.Event()
         self._music_lock = threading.Lock()
         if self.theme == "music":
@@ -184,17 +187,21 @@ class Emporio:
     # --------------------------------------------------------------- theme
 
     def _load_theme(self) -> str:
+        """The look you left on. Music is the default, and everyone starts on it once
+        after the update that made it so."""
         try:
-            theme = json.loads(settings.ui_state_file.read_text(encoding="utf-8")).get("theme")
+            saved = json.loads(settings.ui_state_file.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
-            theme = None
-        return theme if theme in THEMES else "gold"
+            return THEMES[0]
+        if not isinstance(saved, dict) or saved.get("version") != _THEMES_VERSION:
+            return THEMES[0]
+        return saved["theme"] if saved.get("theme") in THEMES else THEMES[0]
 
     def set_theme(self, theme: str) -> None:
         if theme not in THEMES:
             return
         self.theme = theme
-        settings.ui_state_file.write_text(json.dumps({"theme": theme}), encoding="utf-8")
+        settings.ui_state_file.write_text(json.dumps({"theme": theme, "version": _THEMES_VERSION}), encoding="utf-8")
         if theme == "music":
             self._music_on.set()
         else:
@@ -213,23 +220,37 @@ class Emporio:
                     self._music_tick(music)
             except Exception:
                 log.exception("Now playing check failed")
-            time.sleep(_MUSIC_POLL_S)
+            time.sleep(self._music_wait())
+
+    def _music_wait(self) -> float:
+        """How long until the next look: sooner when the song is about to end."""
+        track = self.music.get("track") or {}
+        wait = _MUSIC_POLL_S if track.get("local") else _MUSIC_POLL_WEB_S
+        if track.get("playing") and track.get("duration_ms"):
+            left = (track["duration_ms"] - self._expected_ms(track)) / 1000
+            if left > 0:
+                wait = min(wait, left + 0.15)
+        return max(0.2, wait)
+
+    @staticmethod
+    def _with_art(track: dict[str, Any]) -> dict[str, Any]:
+        track["art"] = f"/music/art?v={abs(hash(track['art_url'])) % 10**9}" if track.get("art_url") else ""
+        return track
 
     def _music_tick(self, music: Any) -> None:
         track = music.now_playing()
         if track:
-            track["art"] = f"/music/art?v={abs(hash(track['art_url'])) % 10**9}" if track.get("art_url") else ""
+            self._with_art(track)
             track["_at"] = time.monotonic()
         old = self.music.get("track")
         changed = (old or {}).get("id") != (track or {}).get("id")
         if changed:
-            self.music = {"track": track, "lyrics": None}
-            self.broadcast({"type": "music", "track": track, "lyrics": None})
+            self.music = {"track": track, "lyrics": None, "next": None}
+            self.broadcast({"type": "music", "track": track, "lyrics": None, "next": None})
             if track:
-                found = music.lyrics(track)
-                if (self.music.get("track") or {}).get("id") == track["id"]:
-                    self.music["lyrics"] = found
-                    self.broadcast({"type": "music", "lyrics": found})
+                # The lyrics come from the internet: don't hold up the next song for them.
+                threading.Thread(target=self._music_extras, args=(music, track),
+                                 name="music-extras", daemon=True).start()
             return
         if track and old and (track["playing"] != old["playing"]
                               or abs(track["position_ms"] - self._expected_ms(old)) > 1500):
@@ -237,6 +258,30 @@ class Emporio:
             self.broadcast({"type": "music", "track": track})
         if track:
             self.music["track"] = track
+
+    def _music_extras(self, music: Any, track: dict[str, Any]) -> None:
+        """This song's lyrics, then the next song's cover and lyrics."""
+        found = music.lyrics(track)
+        if (self.music.get("track") or {}).get("id") != track["id"]:
+            return  # already on another song
+        self.music["lyrics"] = found
+        self.broadcast({"type": "music", "lyrics": found})
+        self._music_prepare_next(music, track["id"])
+
+    def _music_prepare_next(self, music: Any, playing_id: str) -> None:
+        """Get the next song's cover and lyrics ready, so the change is instant."""
+        try:
+            track = music.up_next()
+            if not track or track["id"] == playing_id:
+                return
+            music.cover_bytes(track.get("art_url", ""))
+            if (self.music.get("track") or {}).get("id") != playing_id:
+                return
+            self.music["next"] = self._with_art(track)
+            self.broadcast({"type": "music", "next": track})
+            music.lyrics(track)
+        except Exception:
+            log.debug("Couldn't prepare the next song", exc_info=True)
 
     def _music_control(self, msg: dict[str, Any]) -> None:
         from . import music
@@ -250,10 +295,19 @@ class Emporio:
         if not music.control(action, position, playing):
             self.broadcast({"type": "notice", "text": "Couldn't control Spotify. Is the Spotify app open?"})
             return
-        time.sleep(0.35)  # let Spotify catch up, then show the new song or moment right away
+        # Show the new song or moment as soon as Spotify has it, instead of at the next check.
+        before = (self.music.get("track") or {}).get("id")
+        skipping = action in ("next", "previous")
         try:
-            with self._music_lock:
-                self._music_tick(music)
+            for wait in (0.12, 0.15, 0.2, 0.3, 0.5) if skipping else (0.25,):
+                time.sleep(wait)
+                with self._music_lock:
+                    self._music_tick(music)
+                if (self.music.get("track") or {}).get("id") != before:
+                    break
+            else:
+                if skipping:  # the page may already show the next song: put it right
+                    self.broadcast({"type": "music", **self.music})
         except Exception:
             log.exception("Now playing check after a control failed")
 
@@ -263,10 +317,13 @@ class Emporio:
             return old["position_ms"]
         return old["position_ms"] + (time.monotonic() - old.get("_at", time.monotonic())) * 1000
 
-    def music_art(self) -> tuple[bytes, str] | None:
+    def music_art(self, version: str = "") -> tuple[bytes, str] | None:
+        """The cover of the song playing now, or of the one after it."""
         from . import music
 
-        track = self.music.get("track") or {}
+        track, following = self.music.get("track") or {}, self.music.get("next") or {}
+        if version and following.get("art", "").endswith(f"?v={version}"):
+            track = following
         return music.cover_bytes(track.get("art_url", "")) if track.get("art_url") else None
 
     def _from_tools(self, payload: dict[str, Any]) -> None:

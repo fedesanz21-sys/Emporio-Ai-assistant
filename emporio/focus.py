@@ -25,7 +25,7 @@ from .config import IS_MAC, SCRIPT_EXT, settings
 
 log = logging.getLogger("emporio.focus")
 
-THEMES = ("gold", "midnight", "silver", "space", "crimson", "music")
+THEMES = ("music", "midnight", "silver", "space")
 
 REPLY_EN = "Lock-in mode. Let's work."
 REPLY_ES = "Modo concentración. A trabajar."

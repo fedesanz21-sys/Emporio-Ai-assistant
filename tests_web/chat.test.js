@@ -87,14 +87,14 @@ test("voice: audio goes to Gemini and the transcript is split out", async () => 
 test("tools: weather runs on the server, signatures kept, actions returned", async () => {
   const call1 = { role: "assistant", content: null, tool_calls: [
     { id: "c1", type: "function", function: { name: "get_weather", arguments: "{\"days\":1}" }, extra_content: { google: { thought_signature: "sig" } } },
-    { id: "c2", type: "function", function: { name: "set_theme", arguments: "{\"theme\":\"crimson\"}" } },
+    { id: "c2", type: "function", function: { name: "set_theme", arguments: "{\"theme\":\"space\"}" } },
     { id: "c3", type: "function", function: { name: "play_spotify", arguments: "{\"query\":\"Blinding Lights\"}" } },
     { id: "c4", type: "function", function: { name: "remember", arguments: "{\"fact\":\"Likes The Weeknd\"}" } },
   ] };
   const meteo = { status: 200, json: { current: { temperature_2m: 17.6, apparent_temperature: 16, weather_code: 1, wind_speed_10m: 9, precipitation: 0 },
     daily: { time: ["2026-12-12"], weather_code: [3], temperature_2m_max: [19.2], temperature_2m_min: [8.1], precipitation_probability_max: [10] } } };
-  const seen = fakeFetch([ok(call1), meteo, ok({ role: "assistant", content: "18 degrees and clear. Crimson's on, and your song is ready." })]);
-  const r = await call({ text: "weather, crimson mode and play blinding lights" }, H);
+  const seen = fakeFetch([ok(call1), meteo, ok({ role: "assistant", content: "18 degrees and clear. Space is on, and your song is ready." })]);
+  const r = await call({ text: "weather, space mode and play blinding lights" }, H);
   assert.match(r.body.reply, /18 degrees/);
   assert.deepEqual(r.body.actions.map((a) => a.type), ["theme", "link", "memory"]);
   assert.equal(r.body.actions[1].url, "https://open.spotify.com/search/Blinding%20Lights");
