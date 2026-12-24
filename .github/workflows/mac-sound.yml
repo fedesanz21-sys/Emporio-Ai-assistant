@@ -1,0 +1,14 @@
+name: mac-sound-check
+on: {push: {branches: [claude/project-thread-zhk7du]}}
+permissions: {contents: read}
+jobs:
+  tap:
+    strategy: {fail-fast: false, matrix: {os: [macos-15-intel, macos-15, macos-26]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q pyobjc-framework-Cocoa pyobjc-framework-WebKit numpy sounddevice
+      - run: python tests/mac_sound_try.py
