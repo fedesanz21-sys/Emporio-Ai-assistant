@@ -97,6 +97,8 @@ class Emporio:
         self.voice = Voice()
         self.brain = None
         self.ears = None
+        self._saying: list[str] = []  # what he's saying right now
+        self._cancelled = threading.Event()  # you called him again: drop this answer
         # Turns Spotify / Music down while he listens and answers.
         self.ducker = Ducker(busy=self._busy, answering=self._answering)
 
@@ -139,6 +141,9 @@ class Emporio:
             music_on=self.ducker.music_on,
             on_wake=self._woken,
             on_ignored=self.ducker.release,
+            on_interrupt=self._interrupted,
+            saying_name=self._saying_name,
+            on_sound=self.ducker.refresh_soon,
         )
         self.ears.start()
         self.ears.ready.wait(timeout=600)
@@ -307,7 +312,7 @@ class Emporio:
         self._jobs.put((kind, text, language, audio))
 
     def _woken(self) -> None:
-        """His name was heard over the music: turn it down, and tell the screen."""
+        """His name was heard: turn the music down, and tell the screen."""
         self.ducker.duck_soon()
         self._called()
 
@@ -315,12 +320,23 @@ class Emporio:
         """You called him: the screen leaves the Music screensaver (unless it's pinned)."""
         self.broadcast({"type": "called"})
 
-    def _on_heard(self, text: str, addressed: bool, language: str | None = None, audio: Any = None) -> None:
-        if addressed:
-            self._called()
-            self.submit(text, language=language, audio=audio)
-        else:
-            self.ducker.release()  # not for him after all
+    def _on_heard(self, text: str, language: str | None = None, audio: Any = None,
+                  accurate: bool = False) -> None:
+        # The AI gets the recording only when the text might be wrong: it answers sooner
+        # without it.
+        self.submit(text, language=language, audio=None if accurate else audio)
+
+    def _interrupted(self) -> None:
+        """You said his name while he was thinking or talking: he stops, and listens."""
+        log.info("Interrupted")
+        while True:  # and forgets what he was still going to say
+            try:
+                self._jobs.get_nowait()
+            except queue.Empty:
+                break
+        self._cancelled.set()
+        self.voice.stop()
+        self._set_state("hearing")
 
     def _busy(self) -> bool:
         """You're talking, or he's still working on or saying an answer."""
@@ -390,16 +406,29 @@ class Emporio:
     def _worker(self) -> None:
         while True:
             kind, text, language, audio = self._jobs.get()
+            self._cancelled.clear()
             try:
                 self._handle(kind, text, language, audio)
             except Exception:
                 log.exception("Failed handling %r", text)
             finally:
                 if self.ears:
-                    self.ears.resume(follow_up=kind == "ask")
-                if not (self.ears and self.ears.muted):
+                    self.ears.resume(follow_up=kind == "ask", reply_seconds=self._waiting_for_yes())
+                if not (self.ears and (self.ears.muted or self.ears.talking)):
                     self._set_state("listening" if self.health.get("mic") == "on" else "idle")
-                self.ducker.release(after=3.0)
+                if not self._cancelled.is_set():
+                    self.ducker.release(after=1.0)
+
+    def _saying_name(self) -> bool:
+        """His own "Emporio" out of the speakers mustn't interrupt him."""
+        from .ears import find_wake
+
+        return self.state == "speaking" and find_wake(" ".join(self._saying), settings.wake_words)
+
+    @staticmethod
+    def _waiting_for_yes() -> float:
+        """He has just asked "Send it?" about an email: a yes or no counts without his name."""
+        return 8.0 if (google.current_draft() or {}).get("status") == "draft" else 0.0
 
     def _handle(self, kind: str, text: str, language: str | None = None, audio: Any = None) -> None:
         if self.ears:
@@ -422,6 +451,7 @@ class Emporio:
         else:
             reply = text
         self._add_history("assistant", reply)
+        self._saying = [reply]
         self._set_state("speaking")
         try:
             self.voice.speak(reply, on_start=self._on_speech_start)
@@ -451,7 +481,7 @@ class Emporio:
                     first_text = (marks["text"] - started) if marks["text"] else 0.0
                     log.info(
                         "SPEED: total %.2fs from your last word to his voice = waiting for you to "
-                        "finish %.2fs + transcribe %.2fs + Gemini first words %.2fs + voice %.2fs",
+                        "finish %.2fs + transcribe %.2fs + AI first words %.2fs + voice %.2fs",
                         now - voice_end, max(0.0, started - voice_end - transcribe), transcribe,
                         first_text, (now - marks["text"]) if marks["text"] else 0.0,
                     )
@@ -461,6 +491,7 @@ class Emporio:
         # With a known language, use it; otherwise the voice follows the reply itself.
         spanish = True if language == "es" else (False if language == "en" else None)
         speaker = self.voice.stream(on_start=on_start, spanish=spanish)
+        self._saying = speaker.spoken
         reply = ""
         try:
             stream = TextStream(speaker.add)
@@ -470,8 +501,11 @@ class Emporio:
                     marks["text"] = time.time()
                 stream.feed(delta)
 
-            extra = {"on_heard": self._heard} if _accepts(self.brain.respond, "on_heard") else {}
+            extra = {k: v for k, v in (("on_heard", self._heard), ("cancelled", self._cancelled.is_set))
+                     if _accepts(self.brain.respond, k)}
             reply = self.brain.respond(text, language, audio, on_text=feed, **extra)
+            if self._cancelled.is_set():
+                return
             stream.close()
             if not marks["text"]:
                 marks["text"] = time.time()  # the answer came all at once (after a tool)
@@ -483,7 +517,8 @@ class Emporio:
             log.info("AI finished in %.2fs", time.time() - started)
         finally:
             shown = " ".join(speaker.spoken) or reply
-            self._add_history("assistant", shown)
+            if shown:
+                self._add_history("assistant", shown)
             speaker.finish()
             if self.voice.failed:
                 self.broadcast({"type": "notice", "text": "Voice output failed. Check the speakers."})
@@ -572,7 +607,7 @@ class Emporio:
             self.widgets = widgets
             self.broadcast({"type": "widgets", "widgets": widgets})
             for line in alerts:
-                self._alert(line)
+                self._alert(line, asked=False)
             return
         try:
             today = google.unread_important_today()
@@ -589,7 +624,7 @@ class Emporio:
         self.widgets = widgets
         self.broadcast({"type": "widgets", "widgets": widgets})
         for line in alerts:
-            self._alert(line)
+            self._alert(line, asked=False)
 
     def _homework_widget(self, widgets: dict[str, Any], hw: dict[str, Any] | None = None) -> list[str]:
         """Fill the Classroom card. Returns lines to say about new homework."""
@@ -655,10 +690,12 @@ class Emporio:
             return f"Heads up, {settings.user_name}: new homework in {h['course']}: {h['title']}{due}."
         return f"Heads up, {settings.user_name}: {len(new)} new assignments in Classroom. Ask me for the details."
 
-    def _alert(self, line: str) -> None:
+    def _alert(self, line: str, asked: bool = True) -> None:
+        """asked: you're waiting to hear this (a sign-in you started, a check you asked
+        for). News he brings up himself only shows on screen, unless SPEAK_ALERTS is on."""
         self.broadcast({"type": "notice", "text": line})
         muted = bool(self.ears and self.ears.muted)
-        if muted or settings.is_quiet_time(datetime.now().hour):
+        if muted or settings.is_quiet_time(datetime.now().hour) or not (asked or settings.speak_alerts):
             self._add_history("assistant", line)
             return
         self.submit(line, kind="say")

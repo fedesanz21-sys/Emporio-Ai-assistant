@@ -43,7 +43,7 @@ if not exist ".env" (
 
 echo.
 echo   Downloading the speech model (one time)...
-".venv\Scripts\python.exe" -c "from faster_whisper import WhisperModel; from emporio.config import settings; WhisperModel(settings.whisper_model, device='cpu', compute_type='int8')"
+".venv\Scripts\python.exe" -m emporio --download-model
 
 echo.
 echo   Done. Next:

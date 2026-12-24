@@ -245,7 +245,10 @@ def test_alerts_seed_then_announce(monkeypatch):
     hw2 = hw + [{"id": "c2:w9", "course": "History", "title": "Essay", "due_local": None}]
     lines = e._new_alerts("homework", hw2, e._homework_alert)
     assert lines == [f"Heads up, {settings.user_name}: new homework in History: Essay."]
-    e._alert(lines[0])
+    e._alert(lines[0], asked=False)
+    assert said == []  # on screen only: he stays quiet until you call him
+    monkeypatch.setattr(settings, "speak_alerts", True)
+    e._alert(lines[0], asked=False)
     assert said == [("say", lines[0])]
     mail = [{"id": "m1", "from": "Ana", "subject": "Hi"}, {"id": "m2", "from": "Juan", "subject": "Yo"}]
     e._new_alerts("mail", [], e._mail_alert)

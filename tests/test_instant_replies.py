@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from emporio import ears as ears_mod
+from emporio import speech
 from emporio import free_brain as fb
 from emporio import voice as voice_mod
 from emporio.config import settings
@@ -116,10 +116,10 @@ def test_english_model_used_and_language_forced(monkeypatch):
     monkeypatch.setattr(settings, "whisper_model", "tiny")
     monkeypatch.setattr(settings, "whisper_language", "en")
     monkeypatch.setattr(settings, "language", "auto")
-    e = ears_mod.Ears(on_heard=lambda *a: None, on_state=lambda s: None)
-    e._load_model()
-    assert loaded[:2] == ["tiny.en", "en"]  # loaded, then warmed up on silence
-    assert e.model_name == "tiny.en"
+    monkeypatch.setattr(settings, "speech_model", "whisper")
+    engine = speech.load()
+    assert loaded[:2] == ["tiny.en", "en"]  # loaded, then warmed up
+    assert engine.name == "tiny.en"
 
 
 def test_english_model_unavailable_falls_back(monkeypatch):
@@ -140,17 +140,17 @@ def test_english_model_unavailable_falls_back(monkeypatch):
     monkeypatch.setattr(settings, "whisper_model", "tiny")
     monkeypatch.setattr(settings, "whisper_language", "en")
     monkeypatch.setattr(settings, "language", "auto")
-    e = ears_mod.Ears(on_heard=lambda *a: None, on_state=lambda s: None)
-    e._load_model()
-    assert loaded == ["tiny"] and e.model_name == "tiny"
+    monkeypatch.setattr(settings, "speech_model", "whisper")
+    engine = speech.load()
+    assert loaded == ["tiny"] and engine.name == "tiny"
 
 
 def test_spanish_or_auto_keeps_the_multilingual_model(monkeypatch):
     monkeypatch.setattr(settings, "language", "es")
-    assert not ears_mod.english_only()
+    assert not speech.english_only()
     monkeypatch.setattr(settings, "language", "auto")
     monkeypatch.setattr(settings, "whisper_language", "auto")
-    assert not ears_mod.english_only()
+    assert not speech.english_only()
 
 
 def test_voice_warms_once_a_minute(monkeypatch):
