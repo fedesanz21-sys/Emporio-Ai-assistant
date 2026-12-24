@@ -27,7 +27,7 @@ def variant(v):
     if v == 0: return orig
     uid = out_uid(); say("out", uid)
     def d(x):
-        x = dict(x, subdevices=[{"uid": uid}], master=uid)
+        x = dict(x, uid=x['uid'] + str(v), subdevices=[{"uid": uid}], master=uid)
         if v == 2: x["tapautostart"] = True
         return orig(x)
     return d
