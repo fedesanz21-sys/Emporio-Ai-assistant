@@ -16,6 +16,7 @@ import copy
 import io
 import json
 import logging
+import queue
 import re
 import threading
 import time
@@ -40,6 +41,34 @@ _MAX_TOOL_ROUNDS = 8
 # Only the most recent part of the conversation is sent, to stay inside free limits.
 _WINDOW = 16
 _TIMEOUT = 45
+
+
+# No first word from the main model after this long: ask the next one too, and go with
+# whichever starts answering first. (Gemini usually starts in 1.5 s, but on a busy evening
+# it takes 5 to 9.)
+_SECOND_OPINION_S = 1.8
+
+
+class Cancelled(Exception):
+    """You called him again: nobody is waiting for this answer anymore."""
+
+
+class _Race:
+    """Several models asked at once: only the first to start answering gets to talk."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.winner: Route | None = None
+
+    def claim(self, route: "Route") -> bool:
+        with self._lock:
+            if self.winner is None:
+                self.winner = route
+            return self.winner is route
+
+
+class _TooLate(Exception):
+    """Another model started answering first."""
 
 
 class BrainError(Exception):
@@ -333,7 +362,7 @@ class FreeBrain:
         self._no_effort: set[str] = set()  # models that refused the reasoning_effort field
         # Least thinking first (fastest); a model that refuses a level gets the next one.
         self._effort_step: dict[str, int] = {}
-        self._heard_filter: HeardFilter | None = None
+        self._cancelled: Callable[[], bool] = lambda: False
         self._on_heard: Callable[[str], None] | None = None
         self._no_audio = False  # set if Gemini ever refuses the recording
         self._audio_msg: dict[str, Any] | None = None  # this turn's user message
@@ -435,8 +464,8 @@ class FreeBrain:
                     "go by what you hear in it. After your answer, add exactly what the person said, "
                     "in the words and language they used (not any song lyrics), between <heard> and "
                     "</heard>. "
-                    f"A tiny speech model guessed \"{heard}\", which "
-                    "is often wrong. Music may be playing in the background: ignore any singing or "
+                    f"A speech model wrote it down as \"{heard}\", which "
+                    "can be wrong. Music may be playing in the background: ignore any singing or "
                     "song lyrics and only follow the person talking to you. If you can't make out a "
                     "clear request, don't use a tool.")},
             ],
@@ -455,9 +484,9 @@ class FreeBrain:
             stream=streaming,
         )
 
-    def _emit_text(self, piece: str, text: list[str], filtered: bool = False) -> None:
-        if self._heard_filter is not None and not filtered:
-            piece = self._heard_filter.feed(piece)
+    def _emit_text(self, piece: str, text: list[str], heard: HeardFilter | None = None) -> None:
+        if heard is not None:
+            piece = heard.feed(piece)
         if not piece:
             return
         text.append(piece)
@@ -474,8 +503,10 @@ class FreeBrain:
         if self._on_heard:
             self._on_heard(heard)
 
-    def _read_stream(self, resp: requests.Response) -> dict[str, Any]:
-        """Read a streamed answer, passing text on as it arrives."""
+    def _read_stream(self, resp: requests.Response, go: Callable[[], None] = lambda: None,
+                     heard: HeardFilter | None = None) -> dict[str, Any]:
+        """Read a streamed answer, passing text on as it arrives. go() is called before
+        anything is passed on, and raises when this answer isn't wanted anymore."""
         text: list[str] = []
         calls: dict[int, dict[str, Any]] = {}
         extra = None
@@ -501,8 +532,10 @@ class FreeBrain:
                 raise BrainError("other", str(err.get("message") if isinstance(err, dict) else err))
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
+                if delta.get("content") or delta.get("tool_calls"):
+                    go()
                 if delta.get("content"):
-                    self._emit_text(delta["content"], text)
+                    self._emit_text(delta["content"], text, heard)
                 if delta.get("extra_content"):
                     extra = delta["extra_content"]
                 for n, tc in enumerate(delta.get("tool_calls") or []):
@@ -522,10 +555,11 @@ class FreeBrain:
                         entry["function"]["arguments"] = json.dumps(args)
                     elif args:
                         entry["function"]["arguments"] += args
-        if self._heard_filter is not None:
-            rest = self._heard_filter.close()
+        go()
+        if heard is not None:
+            rest = heard.close()
             if rest:
-                self._emit_text(rest, text, filtered=True)
+                self._emit_text(rest, text)
         message: dict[str, Any] = {"role": "assistant", "content": "".join(text) or None}
         if calls:
             message["tool_calls"] = [calls[i] for i in sorted(calls)]
@@ -537,69 +571,122 @@ class FreeBrain:
             message["extra_content"] = extra
         return message
 
-    def _complete(self) -> tuple[dict[str, Any], Route]:
-        """One answer from the first model in line that works."""
-        problems: list[tuple[str, str]] = []
-        for attempt in range(2):
-            for route in self.routes:
-                try:
+    def _try(self, route: Route, race: _Race) -> dict[str, Any]:
+        """One answer from one model. Raises BrainError if it can't."""
+        def go() -> None:
+            if self._cancelled():
+                raise Cancelled
+            if not race.claim(route):
+                raise _TooLate
+
+        try:
+            resp = self._post(route)
+            if resp.status_code == 400 and self._audio_attached(route):
+                log.warning("Gemini refused the recording (%s); sending text only", _error_detail(resp))
+                self._no_audio = True
+                resp = self._post(route)
+            for _ in range(2):
+                if resp.status_code == 400 and "reasoning" in resp.text.lower() \
+                        and route.model not in self._no_effort:
+                    self._refused_effort(route)
                     resp = self._post(route)
-                    if resp.status_code == 400 and self._audio_attached(route):
-                        log.warning("Gemini refused the recording (%s); sending text only",
-                                    _error_detail(resp))
-                        self._no_audio = True
-                        resp = self._post(route)
-                    for _ in range(2):
-                        if resp.status_code == 400 and "reasoning" in resp.text.lower() \
-                                and route.model not in self._no_effort:
-                            self._refused_effort(route)
-                            resp = self._post(route)
-                except requests.RequestException as exc:
-                    problems.append(("network", str(exc)))
+        except requests.RequestException as exc:
+            raise BrainError("network", str(exc)) from exc
+        if resp.ok:
+            heard = HeardFilter(self._got_heard) if self._audio_attached(route) else None
+            try:
+                if self._on_text is not None:
+                    return self._read_stream(resp, go, heard)
+                message = resp.json()["choices"][0]["message"]
+                go()
+                if heard is not None:
+                    message["content"] = heard.strip(message.get("content"))
+                return message
+            except (ValueError, KeyError, IndexError, TypeError, requests.RequestException,
+                    BrainError) as exc:
+                if self._emitted and race.winner is route:
+                    raise BrainError("network", str(exc)) from exc
+                raise BrainError("other", f"Unexpected answer from {route.model}: {exc}") from exc
+            finally:
+                resp.close()
+        detail = _error_detail(resp)
+        log.warning("%s %s failed (%s): %s", route.provider, route.model, resp.status_code, detail)
+        low = detail.lower()
+        if "location is not supported" in low or "not available in your country" in low:
+            kind = "region"
+        elif resp.status_code in (401, 403) or "api key" in low or "api_key" in low:
+            kind = "key"
+        elif resp.status_code == 429:
+            kind = "quota"
+        elif resp.status_code >= 500:
+            kind = "busy"
+        elif resp.status_code == 404:
+            kind = "model"
+        else:
+            kind = "other"
+        raise BrainError(kind, f"{route.model}: {detail}")
+
+    def _race(self) -> tuple[dict[str, Any] | None, Route | None, list[BrainError]]:
+        """Ask the models in line: the next one joins in when the one before it fails, or
+        hasn't said a word yet after a moment."""
+        race, results = _Race(), queue.Queue()
+        waiting, running, problems = list(self.routes), 0, []
+
+        def ask(route: Route) -> None:
+            try:
+                results.put((route, self._try(route, race)))
+            except Exception as exc:
+                results.put((route, exc))
+
+        def start() -> float:
+            threading.Thread(target=ask, args=(waiting.pop(0),), name="brain-ask", daemon=True).start()
+            return time.time()
+
+        started, running = start(), 1
+        while running:
+            try:
+                route, got = results.get(timeout=0.05)
+            except queue.Empty:
+                if self._cancelled():
+                    raise Cancelled from None
+                if waiting and race.winner is None and running < 2 \
+                        and time.time() - started > _SECOND_OPINION_S:
+                    log.info("No answer yet; asking %s too", waiting[0].model)
+                    started = start()
+                    running += 1
+                continue
+            running -= 1
+            if isinstance(got, dict):
+                return got, route, problems
+            if isinstance(got, _TooLate):
+                continue
+            if not isinstance(got, BrainError):
+                raise got
+            if race.winner is not None:
+                if race.winner is not route:
                     continue
-                if resp.ok:
-                    self._heard_filter = HeardFilter(self._got_heard) if self._audio_attached(route) else None
-                    try:
-                        if self._on_text is not None:
-                            message = self._read_stream(resp)
-                        else:
-                            message = resp.json()["choices"][0]["message"]
-                            if self._heard_filter is not None:
-                                message["content"] = self._heard_filter.strip(message.get("content"))
-                    except (ValueError, KeyError, IndexError, TypeError, requests.RequestException,
-                            BrainError) as exc:
-                        if self._emitted:  # he already started talking: can't switch models now
-                            raise BrainError("network", str(exc)) from exc
-                        problems.append(("other", f"Unexpected answer from {route.model}: {exc}"))
-                        continue
-                    finally:
-                        resp.close()
-                    return message, route
-                detail = _error_detail(resp)
-                log.warning("%s %s failed (%s): %s", route.provider, route.model, resp.status_code, detail)
-                low = detail.lower()
-                if "location is not supported" in low or "not available in your country" in low:
-                    kind = "region"
-                elif resp.status_code in (401, 403) or "api key" in low or "api_key" in low:
-                    kind = "key"
-                elif resp.status_code == 429:
-                    kind = "quota"
-                elif resp.status_code >= 500:
-                    kind = "busy"
-                elif resp.status_code == 404:
-                    kind = "model"
-                else:
-                    kind = "other"
-                problems.append((kind, f"{route.model}: {detail}"))
+                if self._emitted:  # he already started talking: can't switch models now
+                    raise got
+                race.winner = None
+            problems.append(got)
+            if waiting and not running:
+                started = start()
+                running += 1
+        return None, None, problems
+
+    def _complete(self) -> tuple[dict[str, Any], Route]:
+        """One answer from the first model that gives one."""
+        for attempt in range(2):
+            message, route, problems = self._race()
+            if message is not None:
+                return message, route
             # Everyone was busy or over the per-minute limit: wait a moment, try once more.
-            if attempt == 0 and problems and all(k in ("quota", "busy") for k, _ in problems):
+            if attempt == 0 and problems and all(p.kind in ("quota", "busy") for p in problems):
                 time.sleep(6)
-                problems = []
                 continue
             break
         order = ["key", "region", "model", "quota", "busy", "network", "other"]
-        kind, detail = min(problems, key=lambda p: order.index(p[0])) if problems else ("other", "")
-        raise BrainError(kind, detail)
+        raise min(problems, key=lambda p: order.index(p.kind)) if problems else BrainError("other")
 
     # ---------------------------------------------------------------- turn
 
@@ -618,6 +705,7 @@ class FreeBrain:
         audio: Any = None,
         on_text: Callable[[str], None] | None = None,
         on_heard: Callable[[str], None] | None = None,
+        cancelled: Callable[[], bool] | None = None,
     ) -> str:
         from .voice import is_spanish
 
@@ -638,6 +726,7 @@ class FreeBrain:
             self._audio_msg, self._audio_b64 = None, ""
             self._on_text, self._emitted = on_text, False
             self._on_heard = on_heard
+            self._cancelled = cancelled or (lambda: False)
             if audio is not None and not self._no_audio and len(audio) > 0:
                 try:
                     self._audio_b64 = wav_base64(audio)
@@ -646,6 +735,10 @@ class FreeBrain:
                     log.exception("Couldn't encode the recording")
             try:
                 return self._loop()
+            except Cancelled:
+                # Remember what was asked, so "no, I meant tomorrow" makes sense.
+                self.messages[start:] = [message, {"role": "assistant", "content": "(interrupted)"}]
+                return ""
             except Exception as exc:
                 del self.messages[start:]
                 line = self.error_line(exc)
@@ -657,7 +750,6 @@ class FreeBrain:
                 self._audio_msg, self._audio_b64 = None, ""
                 self._on_text = None
                 self._on_heard = None
-                self._heard_filter = None
 
     def _loop(self) -> str:
         reply = ""
@@ -681,6 +773,8 @@ class FreeBrain:
             early = "" if text else self._announce(calls)
             done: list[tuple[str, dict[str, Any], str]] = []
             for call in calls:
+                if self._cancelled():
+                    raise Cancelled
                 fn = call.get("function", {})
                 name = fn.get("name", "")
                 try:

@@ -10,32 +10,6 @@ from emporio import ears as ears_mod
 from emporio import voice as voice_mod
 from emporio.brain import system_prompt
 from emporio.config import settings
-from tests.test_speed import make_ears
-
-
-def test_paused_sentence_is_heard_as_one(monkeypatch):
-    monkeypatch.setattr(settings, "whisper_language", "en")
-    e, heard, _ = make_ears(["Emporio, what do you...", "Emporio, what do you think of this song?"])
-    e._handle(np.ones(16000, dtype=np.float32))
-    assert heard == [] and e._pending is not None  # waits for the rest
-    e._speech_started = ears_mod.time.time()
-    e._handle(np.ones(8000, dtype=np.float32))
-    assert heard[0][0] == "Emporio, what do you think of this song?" and heard[0][1] is True
-    assert len(heard[0][3]) == 16000 + 4000 + 8000  # both halves went to Gemini together
-    assert e._pending is None
-
-
-def test_half_sentence_is_answered_if_nothing_follows(monkeypatch):
-    e, heard, _ = make_ears(["Emporio, open the", "Emporio, open the"])
-    e._handle(np.ones(16000, dtype=np.float32))
-    assert heard == []
-    e._flush_pending(in_speech=False)
-    assert heard == []  # still waiting
-    e._pending = (e._pending[0], ears_mod.time.time() - 5)
-    e._flush_pending(in_speech=True)
-    assert heard == []  # he's talking again: keep waiting
-    e._flush_pending(in_speech=False)
-    assert heard[0][0] == "Emporio, open the"
 
 
 def test_finished_sentences_go_straight_through():
@@ -45,12 +19,6 @@ def test_finished_sentences_go_straight_through():
     assert ears_mod._looks_unfinished("What do you…")
     assert ears_mod._looks_unfinished("Put on the.")
     assert ears_mod._looks_unfinished("pon música de")
-
-
-def test_not_addressed_half_sentence_is_ignored_not_held():
-    e, heard, _ = make_ears(["and then we went to the"])
-    e._handle(np.ones(16000, dtype=np.float32))
-    assert e._pending is None and heard[0][1] is False
 
 
 def test_prompt_keeps_mute_yourself_away_from_the_mac():

@@ -7,6 +7,9 @@ numpy>=1.26
 requests>=2.31
 sounddevice>=0.4.7
 faster-whisper>=1.1
+# Ready-made for both Intel and Apple Macs.
+sherpa-onnx==1.13.8
+onnxruntime>=1.17
 miniaudio>=1.61
 edge-tts>=7.0
 google-api-python-client>=2.130

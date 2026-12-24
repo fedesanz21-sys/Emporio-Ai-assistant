@@ -24,24 +24,23 @@ os.environ.setdefault("KMP_WARNINGS", "0")
 
 
 def _migrate_settings() -> None:
-    """One-time changes to an existing .env when an update changes a default.
+    """One-time changes to an existing .env when an update changes a default. Only a value
+    that is still the old default is changed, and only once, so a later choice of yours
+    is kept."""
+    _migrate("v4", "WHISPER_MODEL", "base", "tiny")  # speed
+    _migrate("v6", "FOLLOW_UP_SECONDS", "8", "0")  # only his name wakes him
 
-    v4 (speed): the light Whisper model. Only a value that is still the old default is
-    changed, and only once, so a later choice of yours is kept."""
-    env_file, marker = ROOT / ".env", DATA_DIR / ".migrated-v4"
+
+def _migrate(version: str, name: str, old: str, new: str) -> None:
+    env_file, marker = ROOT / ".env", DATA_DIR / f".migrated-{version}"
     if marker.exists() or not env_file.exists():
         return
     try:
-        text = env_file.read_text(encoding="utf-8")
-        lines = text.splitlines()
-        changed = False
-        for i, line in enumerate(lines):
-            if line.strip() == "WHISPER_MODEL=base":
-                lines[i] = "WHISPER_MODEL=tiny"
-                os.environ["WHISPER_MODEL"] = "tiny"
-                changed = True
-        if changed:
+        lines = env_file.read_text(encoding="utf-8").splitlines()
+        if f"{name}={old}" in [line.strip() for line in lines]:
+            lines = [f"{name}={new}" if line.strip() == f"{name}={old}" else line for line in lines]
             env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            os.environ[name] = new
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         marker.write_text("done\n", encoding="utf-8")
     except OSError:
@@ -108,8 +107,10 @@ class Settings:
     claude_effort: str = field(default_factory=lambda: _get("CLAUDE_EFFORT", "low"))
 
     # Ears (speech to text)
-    # tiny is fastest: it only has to catch his name and simple commands, because
-    # Gemini listens to the recording itself. base or small transcribe better but slower.
+    # "auto": Parakeet (accurate; a one-time 490 MB download), or Whisper until it's there
+    # and on computers too slow for it. "parakeet" or "whisper" to force one.
+    speech_model: str = field(default_factory=lambda: _get("SPEECH_MODEL", "auto").lower())
+    # The stand-in Whisper's size. tiny is fastest; base or small are better but slower.
     whisper_model: str = field(default_factory=lambda: _get("WHISPER_MODEL", "tiny"))
     # Language the local transcript is made in. "en" skips language guessing (much faster);
     # Gemini still hears Spanish fine. "auto" guesses each time.
@@ -118,16 +119,15 @@ class Settings:
     # "auto" detects English or Spanish per sentence. Set "en" or "es" to force one.
     language: str = field(default_factory=lambda: _get("EMPORIO_LANGUAGE", "auto"))
     mic_device: str = field(default_factory=lambda: _get("MIC_DEVICE", ""))
-    # How far above the room's background noise a sound must be to count as speech.
-    mic_sensitivity: float = field(default_factory=lambda: _float("MIC_SENSITIVITY", 3.0))
     # Seconds after Emporio speaks during which you can answer without saying his name.
-    follow_up_seconds: float = field(default_factory=lambda: _float("FOLLOW_UP_SECONDS", 8.0))
+    # 0: he only ever answers to his name.
+    follow_up_seconds: float = field(default_factory=lambda: _float("FOLLOW_UP_SECONDS", 0.0))
     # Turn Spotify / Music down the moment he hears his name, so the song's lyrics don't
     # get mixed into what you say. The music comes back when he's done.
     duck_music: bool = field(default_factory=lambda: _bool("DUCK_MUSIC", True))
     # How loud the music stays while he listens (0.15 = 15% of its volume).
     duck_level: float = field(default_factory=lambda: min(1.0, max(0.0, _float("DUCK_LEVEL", 0.15))))
-    # Words the speech recognizer should expect (names, apps, artists you play a lot).
+    # Names the speech model may misspell (friends, artists): the AI is told to expect them.
     extra_words: str = field(default_factory=lambda: _get("EXTRA_WORDS"))
 
     # Voice (text to speech)
@@ -168,9 +168,11 @@ class Settings:
     focus_playlist_link: str = field(default_factory=lambda: _get("FOCUS_PLAYLIST_LINK"))
     focus_theme: str = field(default_factory=lambda: _get("FOCUS_THEME", "midnight").lower() or "midnight")
 
-    # Speak up on his own when new homework or new important email arrives.
+    # Show an alert when new homework or new important email arrives.
     announce_homework: bool = field(default_factory=lambda: _bool("ANNOUNCE_HOMEWORK", True))
     announce_email: bool = field(default_factory=lambda: _bool("ANNOUNCE_EMAIL", True))
+    # Also say those alerts out loud. Off: he stays quiet until you call him.
+    speak_alerts: bool = field(default_factory=lambda: _bool("SPEAK_ALERTS", False))
     # Where homework comes from: "auto" (Classroom itself, or Classroom's notification
     # emails in Gmail when the school blocks it), "classroom" or "email".
     # "Emporio, check my Classroom" only reads classes whose name contains this

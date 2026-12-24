@@ -42,6 +42,11 @@ def _save_memory(facts: list[str]) -> None:
     )
 
 
+def _expected_words() -> str:
+    words = ", ".join(w.strip() for w in settings.extra_words.split(",") if w.strip())
+    return f" Names they use, often misspelled: {words}." if words else ""
+
+
 def system_prompt() -> str:
     name, user = settings.assistant_name, settings.user_name
     facts = _load_memory()
@@ -53,6 +58,9 @@ How you talk:
 - Keep it short: usually one to three sentences. Lead with the answer. Offer more only if it's worth it.
 - Always answer in the language {user} used in their latest message. Each message is tagged with the language it was spoken in when known. Never mix languages in one reply.
 - {user} talks casually ("yo", "what's good"), so you can too.
+
+How you hear:
+- What {user} says reaches you through a speech model, so a word can come out wrong, above all names, songs and Spanish words inside English. Work out what they meant from the sentence, the conversation and what you can do, and answer that. Never point out a misheard word; only ask when it truly could mean two different things.{_expected_words()}
 
 Greetings:
 - When {user} says they're back or greets you, greet them by name with a line that fits the time of day in the message's timestamp, then handle anything else they asked in the same breath.

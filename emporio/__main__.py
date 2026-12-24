@@ -116,10 +116,13 @@ def main() -> int:
 
         return google_setup.run(school_account="--school" in args)
     if "--download-model" in args:
-        from faster_whisper import WhisperModel
+        from . import speech
 
-        WhisperModel(settings.whisper_model, device="cpu", compute_type="int8")
-        print("  Speech model ready.")
+        if settings.speech_model != "whisper":
+            speech.download_parakeet(show=True)
+        # Loading it once also shows how quick it is here, and gets Whisper if it's needed.
+        engine = speech.load()
+        print(f"  Speech model ready: {engine.name}.")
         return 0
     if "--spotify-login" in args:
         from . import spotify

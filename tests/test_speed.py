@@ -1,4 +1,4 @@
-"""Speed changes: forced transcript language, name-then-question, the Mac voice."""
+"""Speed changes: the Mac voice, using the real cores."""
 
 from __future__ import annotations
 
@@ -8,66 +8,13 @@ import types
 import numpy as np
 import pytest
 
-from emporio import ears as ears_mod
+from emporio import speech
 from emporio import voice as v
 from emporio.config import settings
 
 
-class FakeModel:
-    def __init__(self, texts):
-        self.texts = list(texts)
-        self.calls = []
-
-    def transcribe(self, audio, **kw):
-        self.calls.append(kw)
-        seg = types.SimpleNamespace(text=self.texts.pop(0), no_speech_prob=0.0)
-        return [seg], types.SimpleNamespace(language="en")
-
-
-def make_ears(texts):
-    heard, names = [], []
-    e = ears_mod.Ears(on_heard=lambda *a: heard.append(a), on_state=lambda s: None,
-                      on_name_only=lambda: names.append(1))
-    e._model = FakeModel(texts)
-    return e, heard, names
-
-
-def test_transcript_language_is_forced_and_not_passed_on(monkeypatch):
-    monkeypatch.setattr(settings, "language", "auto")
-    monkeypatch.setattr(settings, "whisper_language", "en")
-    e, heard, _ = make_ears(["Emporio, what time is it?"])
-    e._handle(np.zeros(16000, dtype=np.float32))
-    assert e._model.calls[0]["language"] == "en"  # no language guessing
-    assert heard[0][1] is True and heard[0][2] is None  # Gemini decides the language
-
-
-def test_auto_language_still_guesses(monkeypatch):
-    monkeypatch.setattr(settings, "language", "auto")
-    monkeypatch.setattr(settings, "whisper_language", "auto")
-    e, heard, _ = make_ears(["Emporio, hola"])
-    e._handle(np.zeros(16000, dtype=np.float32))
-    assert e._model.calls[0]["language"] is None and heard[0][2] == "en"
-
-
-def test_name_then_question_is_one_request(monkeypatch):
-    monkeypatch.setattr(settings, "whisper_language", "en")
-    e, heard, names = make_ears(["Emporio.", "What time is it?"])
-    e._speech_started = 1.0
-    e._handle(np.zeros(16000, dtype=np.float32))
-    assert heard == [] and names == [1]  # just the name: wait for the question
-    e._speech_started = ears_mod.time.time()
-    e._handle(np.zeros(16000, dtype=np.float32))
-    assert len(heard) == 1 and heard[0][0] == "What time is it?" and heard[0][1] is True
-
-
-def test_greeting_with_name_is_not_name_only(monkeypatch):
-    e, heard, names = make_ears(["Hey Emporio, I'm back"])
-    e._handle(np.zeros(16000, dtype=np.float32))
-    assert names == [] and heard[0][1] is True
-
-
 def test_physical_cores_is_positive():
-    assert ears_mod._physical_cores() >= 1
+    assert speech._physical_cores() >= 1
 
 
 SAY_LIST = """Albert              en_US    # Hello! My name is Albert.

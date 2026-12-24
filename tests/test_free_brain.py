@@ -368,3 +368,71 @@ def test_warm_opens_the_connection_once(keys, monkeypatch):
     assert len(calls) == 1
     assert calls[0][0].startswith("https://generativelanguage.googleapis.com/")
     assert calls[0][1] == {"x-goog-api-key": "g-key"}
+
+
+# ------------------------------------------- a slow model doesn't keep you waiting
+
+class SlowStream:
+    """A streamed answer whose first word takes a while."""
+
+    status_code, ok = 200, True
+
+    def __init__(self, text, delay):
+        self.said, self.delay = text, delay
+
+    def iter_lines(self):
+        import time
+
+        time.sleep(self.delay)
+        for word in self.said.split():
+            yield ("data: " + json.dumps({"choices": [{"delta": {"content": word + " "}}]})).encode()
+        yield b"data: [DONE]"
+
+    def close(self):
+        pass
+
+
+def _racing(monkeypatch, delays):
+    from emporio import free_brain as fb
+
+    monkeypatch.setattr(settings, "gemini_api_key", "g")
+    monkeypatch.setattr(settings, "gemini_model", "main")
+    monkeypatch.setattr(settings, "gemini_backup_model", "backup")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    monkeypatch.setattr(fb, "_SECOND_OPINION_S", 0.1)
+    b = fb.FreeBrain(provider="gemini")
+    asked = []
+
+    def post(route):
+        asked.append(route.model)
+        return SlowStream(f"From {route.model}.", delays[route.model])
+
+    monkeypatch.setattr(b, "_post", post)
+    return b, asked
+
+
+def test_quick_answer_asks_one_model(monkeypatch):
+    b, asked = _racing(monkeypatch, {"main": 0, "backup": 0})
+    said = []
+    assert b.respond("hi", on_text=said.append) == "From main." and asked == ["main"]
+    assert "".join(said).split() == ["From", "main."]
+
+
+def test_slow_model_is_overtaken(monkeypatch):
+    b, asked = _racing(monkeypatch, {"main": 0.8, "backup": 0})
+    said = []
+    assert b.respond("hi", on_text=said.append) == "From backup." and asked == ["main", "backup"]
+    import time
+
+    time.sleep(1)  # the slow one finishes too late: nothing of it is said
+    assert "".join(said).split() == ["From", "backup."]
+
+
+def test_interrupted_answer_is_dropped(monkeypatch):
+    import time
+
+    b, _ = _racing(monkeypatch, {"main": 0.5, "backup": 0.5})
+    said, started = [], time.time()
+    out = b.respond("tell me a story", on_text=said.append, cancelled=lambda: time.time() - started > 0.15)
+    assert out == "" and said == [] and time.time() - started < 0.4
+    assert b.messages[-1]["content"] == "(interrupted)"

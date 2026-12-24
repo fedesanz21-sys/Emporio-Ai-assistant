@@ -35,15 +35,15 @@ Your personal AI assistant for your Mac (Windows works too). Walk in, say **"Yo 
 | **"Emporio, come back."** | After a Google search or another app, his window jumps back to the front in full screen. Also: "back to Emporio", "full screen", "vuelve". |
 | "Emporio, remember I have football on Tuesdays." | He remembers it for future conversations. |
 
-**Instant commands.** Simple things happen right away, without waiting for the AI: "open Spotify", "close Discord", "next song", "pause", "turn it up", "play some music", "play Passionfruit by Drake", "come back", "space mode", "concentrate mode", and the same in Spanish ("abre Chrome", "siguiente canción", "baja el volumen", "pon música", "modo espacio"). Everything else goes to Gemini, which also listens to your actual recording, so he understands names and mixed English and Spanish well even though the speech recognition on your Mac is the fast, light one.
+**Instant commands.** Simple things happen right away, without waiting for the AI: "open Spotify", "close Discord", "next song", "pause", "turn it up", "play some music", "play Passionfruit by Drake", "come back", "space mode", "concentrate mode", and the same in Spanish ("abre Chrome", "siguiente canción", "baja el volumen", "pon música", "modo espacio"). Everything else goes to Gemini. With music playing it also listens to your actual recording, so lyrics don't confuse him.
 
-**Fast replies.** The moment he hears his name you get a short sound so you know he caught it. Gemini's answer is spoken as it arrives: he starts talking after the first sentence instead of waiting for the whole reply. `run_debug.command` shows the timings ("Started talking … after you finished").
+**Fast replies.** What you say is already being written down while you finish, and he starts talking after the first sentence of the answer instead of waiting for all of it. If the AI hasn't started answering after about two seconds, he asks a second one at the same time and goes with whoever answers first: a free Groq key (`GROQ_API_KEY`) makes that second one much faster. `run_debug.command` shows the timings (lines with "SPEED").
 
-He understands English and Spanish and answers in the language you spoke. Right after he talks, you have 8 seconds to answer without saying his name again. Say just "Emporio" and take your time: he waits up to 20 seconds for your question (even through an "um..."), and a sentence that stops halfway ("what's the...") waits for the rest. The chat shows your words as Gemini heard them, which is much closer to what you really said than the quick local guess.
+**Only his name wakes him.** A small detector that knows a single word, "Emporio", listens all the time; nothing else you, your friends or a song says does anything. Say it any time, even while he's talking: he stops and listens. He understands English and Spanish and answers in the language you spoke. Say just "Emporio" and take your time: he waits up to 15 seconds for your question (8 with music on), and a sentence that stops halfway ("what's the...") waits for the rest. The one time you don't need his name is a "yes" or "no" right after he asks whether to send an email.
 
-**Music playing?** The moment he hears his name, Spotify (or Music) turns down to a whisper, so the song's lyrics don't get mixed into what you say, and it comes back when he's done answering. Words sung before his name are ignored. While music plays he only listens once he hears his name: talking or singing along doesn't wake him or touch the music, and the usual "answer without his name" window is off until the music stops. `DUCK_MUSIC=false` switches this off.
+**Music playing?** The moment he hears his name, Spotify (or Music) turns down to a whisper, so the song's lyrics don't get mixed into what you say, and it comes back when he's done answering. `DUCK_MUSIC=false` switches this off.
 
-When new homework shows up in Classroom or a new important email arrives, he tells you out loud (silently between 23:00 and 8:00; it still shows on screen).
+When new homework shows up in Classroom or a new important email arrives, it shows on screen and he stays quiet. `SPEAK_ALERTS=true` makes him say it out loud too (never between 23:00 and 8:00).
 
 ## Themes
 Click **Theme** at the bottom right (or ask him):
@@ -53,7 +53,7 @@ Click **Theme** at the bottom right (or ask him):
 - **Space**: the real sky over your city right now, with stars, constellations, the Moon and planets in their true positions. It updates as the night goes on. Hover over a star, planet or constellation line to see its name, what kind of star it is, how far away it is, and a fun fact. Stars are drawn even in daytime, as if the sky were dark.
 - **Music**: the song playing on Spotify becomes the theme. The background is moving clouds in the cover's colors, and the orb, clock, buttons and cards change to match each song. Three buttons on the left pick the layout: **Vinyl** (the cover as a spinning record with the orb in its middle), **Full cover** (the cover fills the whole background) and **Cover card** (the cover floating with the orb glowing under it). The player bar at the bottom has previous, play/pause and next, and a bar you can click or drag to jump to any moment. Its **Lyrics** button switches between lyrics off, lyrics only (no picture, the words are the theme) and cover plus lyrics; click a lyric line to jump to it. The line being sung is highlighted. You can also say "music mode", "show the lyrics", "hide the lyrics" or "cover and lyrics". It reads the Spotify app on your Mac directly (no sign-in needed); with `connect_spotify` it works on Windows too. Lyrics come from LRCLIB, a free lyrics library, so a few songs may have none.
 
-**Privacy:** the microphone is processed on your Mac. Nothing is sent anywhere unless the sentence has "Emporio" in it (or it's your reply right after he talks). The **Mic** button in the app turns the microphone off completely.
+**Privacy:** the microphone is processed on your Mac. Nothing is sent anywhere unless you say "Emporio" (or answer yes or no when he asks about sending an email). The **Mic** button in the app turns the microphone off completely.
 
 ## Setup on your Mac (about 15 minutes, once)
 
@@ -151,25 +151,26 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 ## Tuning (in `.env`)
 | Setting | What it does |
 |---|---|
-| `MIC_SENSITIVITY` | Raise to 4 or 5 if he reacts to background noise; lower to 2 if he misses you. |
 | `MIC_DEVICE` | Pick a specific microphone by its number from `check.command`. |
-| `WHISPER_MODEL` | `tiny` is the default and the fastest (about a second). With Gemini he also listens to your actual recording, so it stays accurate. `base` or `small` transcribe better on their own but make him slower. |
-| `WHISPER_LANGUAGE` | `en` (the default) skips the slow language guess and uses Whisper's English-only model, which hears English better at the same speed. Spanish still works, because Gemini hears your real voice. `auto` guesses the language each time, which is slower. |
+| `SPEECH_MODEL` | `auto` uses Parakeet, a very accurate model for English and Spanish that runs on your Mac (setup downloads it once, 490 MB). If your computer is too slow for it, he uses Whisper. `parakeet` or `whisper` forces one. |
+| `WHISPER_MODEL` | The size of the stand-in Whisper: `tiny`, `base` or `small`. |
+| `WHISPER_LANGUAGE` | Only for Whisper: `en` (the default) is fastest, `auto` guesses the language each time. |
 | `VOICE_ENGINE` | `auto` uses the Mac's instant voice. `edge` uses the online Microsoft voice. |
 | `MAC_VOICE`, `MAC_VOICE_ES` | The Mac voice for English and Spanish replies, like `Evan (Enhanced)`. Empty picks the best one installed. |
 | `EMPORIO_LANGUAGE` | `auto` (English and Spanish), or `en` / `es` to lock one. |
 | `CLAUDE_EFFORT` | `low` replies fastest. `medium` thinks harder. |
 | `EDGE_TTS_VOICE` | The online voice (with `VOICE_ENGINE=edge`). Try `en-GB-RyanNeural` (British) or `es-AR-TomasNeural` (Argentine Spanish). |
-| `FOLLOW_UP_SECONDS` | How long he keeps listening after he talks. |
+| `FOLLOW_UP_SECONDS` | Seconds after he talks where anything you say counts without his name. `0` (the default): only his name wakes him. |
 | `EDGE_TTS_VOICE_ES` | The online voice for Spanish replies. |
 | `EMPORIO_CITY`, `EMPORIO_LATITUDE`, `EMPORIO_LONGITUDE` | Your location, for the weather and the sky. Madrid by default. |
 | `EMPORIO_CURRENCY` | Currency for crypto prices (EUR by default). |
-| `ANNOUNCE_HOMEWORK`, `ANNOUNCE_EMAIL` | Set to `false` if you don't want spoken alerts. |
+| `ANNOUNCE_HOMEWORK`, `ANNOUNCE_EMAIL` | Set to `false` if you don't want those alerts at all. |
+| `SPEAK_ALERTS` | `true` makes him say alerts out loud. Off by default. |
 | `QUIET_HOURS` | When he stays silent about alerts, like `23-8`. |
 | `FOCUS_PLAYLIST`, `FOCUS_THEME` | What concentrate mode plays and switches to (`Lock In` and `midnight`). |
 | `ACK_SOUND` | The short sound when he hears his name. `false` turns it off. |
 | `DUCK_MUSIC`, `DUCK_LEVEL` | Music turns down while he listens (`true`), to 15% of its volume (`0.15`). |
-| `EXTRA_WORDS` | Names he should expect to hear, like `Drake, Bad Bunny, Travis Scott`. Fewer misheard names. |
+| `EXTRA_WORDS` | Names he might misspell, like `Drake, Bad Bunny, Travis Scott`. The AI is told to expect them. |
 | `ELEVENLABS_VOICE_ID` | Another ElevenLabs voice. Empty is Brian (deep male). |
 
 ## Good to know

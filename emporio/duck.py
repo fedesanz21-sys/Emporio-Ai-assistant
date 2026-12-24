@@ -225,6 +225,10 @@ class Ducker:
             lines += [
                 f'if application "{app}" is running then',
                 f'  tell application "{app}" to set sound volume to {int(vol)}',
+                # Spotify rounds down: without this the music got 1% quieter every time.
+                f'  tell application "{app}"',
+                f"    if sound volume < {int(vol)} then set sound volume to {min(100, int(vol) + 1)}",
+                "  end tell",
                 "end if",
             ]
         try:

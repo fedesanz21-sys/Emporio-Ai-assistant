@@ -220,7 +220,6 @@ def test_calling_him_tells_the_screen(monkeypatch):
 
     app.ducker = Ducker()
     app._woken()
-    app._on_heard("what time is it", True)
-    app._on_heard("just the song", False)
-    assert sent == [{"type": "called"}, {"type": "called"}]
+    app._on_heard("what time is it")
+    assert sent == [{"type": "called"}]
     assert asked == ["what time is it"]

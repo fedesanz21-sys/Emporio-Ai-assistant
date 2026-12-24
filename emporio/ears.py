@@ -1,18 +1,25 @@
-"""Always-on listening. Everything stays on the PC: audio is turned into text
-locally with Whisper, and only sentences that contain "Emporio" (or replies right
-after he speaks) are passed on."""
+"""Always-on listening. Everything stays on this computer: a small detector waits for one
+word, "Emporio", and nothing else is written down, sent anywhere or answered.
+
+Two threads share the work, so he is never deaf:
+  - "ears" takes in the sound, looks for his name and notices when you stop talking.
+    It never does anything slow.
+  - "words" turns what you said after his name into text. It starts while you're still
+    finishing, so the text is usually ready the moment you stop.
+"""
 
 from __future__ import annotations
 
 import difflib
 import logging
-import os
 import queue
 import re
 import threading
 import time
 import unicodedata
-from typing import Callable
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Callable
 
 import numpy as np
 
@@ -22,24 +29,36 @@ log = logging.getLogger("emporio.ears")
 
 SAMPLE_RATE = 16000
 FRAME = 480  # 30 ms
-_MIN_SPEECH_S = 0.35
 _BLOCKED_AFTER_S = 6.0  # this long of exact zeros means the OS is blocking the mic
-_END_SILENCE_S = 0.6  # this much quiet means you finished talking
-_MAX_UTTERANCE_S = 20.0
-_PRE_ROLL_FRAMES = 10  # keep 300 ms before speech starts so the first word isn't cut
-# While music plays, listen for his name every this often during speech, so the music
-# can be turned down right away instead of after you've finished talking.
-_SPOT_EVERY_S = 0.4
-_SPOT_WINDOW_S = 2.5
-_SPOT_BACK_S = 0.3  # start the kept recording a little before the name (never clip it)
-# Over music, a line only counts as his name when Whisper is sure of it: songs make it
-# "hear" words that aren't there, and the name is what it's told to expect.
-_MUSIC_MAX_NO_SPEECH = 0.4
-_MUSIC_MIN_LOGPROB = -1.0
-# After his name over music, the end of your sentence is found against the (turned
-# down) song's own level, not the quiet room's, so he doesn't wait for 20 s of song.
-_FLOOR_FRAMES = 50  # 1.5 s
-_FLOOR_RATIO = 2.0
+
+
+def _frames(seconds: float) -> int:
+    return round(seconds * SAMPLE_RATE / FRAME)
+
+
+# How sure the detector must be. In between, the words have to show his name too.
+_NAME_SURE = 0.85
+_NAME_MAYBE = 0.3
+_NAME_CERTAIN = 0.95  # his name even if the words came out as something else
+_NAME_OVER_HIMSELF = 0.95  # while he's talking, his own voice is in the room as well
+_NAME_BACK = _frames(1.3)  # the name (and a "hey" before it) is in the last 1.3 s
+_NAME_AGAIN = _frames(1.0)  # one "Emporio" counts once
+_MEMORY = _frames(7.0)  # recent sound, for "what time is it, Emporio?"
+_SOUND_EVERY = _frames(4.0)
+_GAP = _frames(0.45)  # a pause this long separates sentences
+
+# When you've stopped talking.
+_START_WRITING = _frames(0.24)  # quiet for this long: start turning it into text already
+_END_SURE = _frames(0.36)  # a question, or a command he knows: answer now
+_END = _frames(0.6)  # anything else
+_END_UNFINISHED = _frames(1.6)  # it stopped midway ("open the..."): the rest is coming
+_ALONE = _frames(0.8)  # nothing after his name: just "Emporio"
+_MAX_S = 15.0
+_CHECK_AFTER = _frames(0.24)  # not sure: let the word finish, then read it
+_CHECK = -1  # a recording to look for his name in, not a finished sentence
+# After just "Emporio" he waits this long for you to think and ask.
+_NAME_WAIT_S = 15.0
+_NAME_WAIT_MUSIC_S = 8.0
 
 
 def _normalize(text: str) -> str:
@@ -107,62 +126,6 @@ def clean_audio(audio: np.ndarray) -> np.ndarray:
     return audio.astype(np.float32, copy=False)
 
 
-def vocabulary() -> tuple[str, str]:
-    """(initial prompt, hotwords): the words he should expect to hear."""
-    extra = [w.strip() for w in settings.extra_words.split(",") if w.strip()]
-    names = [settings.assistant_name, settings.user_name, "Spotify", "Gmail", "Google Classroom",
-             "YouTube", "Chrome", "Discord", "WhatsApp"] + extra
-    prompt = (f"{settings.assistant_name}, {settings.user_name}, Spotify, Gmail, Classroom, homework, "
-              "investments, weather, lock in mode, play Passionfruit by Drake, next song, "
-              "turn it up, open Chrome, come back, what time is it?")
-    if extra:
-        prompt += " " + ", ".join(extra) + "."
-    return prompt, " ".join(dict.fromkeys(names))
-
-
-def _physical_cores() -> int:
-    """Real cores, not hyper-threads: Whisper runs slower when given the doubled count."""
-    import subprocess
-    import sys
-
-    if sys.platform == "darwin":
-        try:
-            out = subprocess.run(["sysctl", "-n", "hw.physicalcpu"], capture_output=True, text=True, timeout=3)
-            n = int(out.stdout.strip())
-            if n > 0:
-                return n
-        except Exception:
-            pass
-    return max(1, (os.cpu_count() or 4) // 2) if (os.cpu_count() or 0) > 4 else (os.cpu_count() or 4)
-
-
-_HAS_ENGLISH_MODEL = {"tiny", "base", "small", "medium"}
-
-
-def english_only() -> bool:
-    """True when the transcript is always English (Gemini still hears Spanish in the recording)."""
-    if settings.language in ("en", "es"):
-        return settings.language == "en"
-    return settings.whisper_language == "en"
-
-
-def _warm(model) -> None:
-    """The first transcription is slow while Whisper sets itself up: do it now, on silence."""
-    try:
-        started = time.time()
-        segments, _ = model.transcribe(
-            np.zeros(SAMPLE_RATE, dtype=np.float32), language="en", beam_size=1,
-            vad_filter=False, without_timestamps=True, condition_on_previous_text=False,
-        )
-        list(segments)
-        log.info("Whisper warmed up in %.2fs", time.time() - started)
-    except Exception:
-        log.debug("Whisper warm-up failed", exc_info=True)
-
-
-_UNFINISHED_WAIT_S = 2.0  # how long he waits for the rest of a sentence that stopped midway
-# After just his name ("Emporio..."), he waits this long for you to think and ask.
-_NAME_WAIT_S = 20.0
 _DANGLING = {
     # Only words a sentence can't end on, so a normal question is never held back.
     "the", "a", "an", "to", "and", "or", "but", "of", "for", "with", "my", "your", "about",
@@ -195,6 +158,66 @@ def _just_the_name(text: str) -> bool:
     return len(" ".join(rest)) < 2
 
 
+# Short answers that count without his name, right after he asked "Send it?".
+_ANSWERS = {
+    "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "send", "go", "do", "no", "nope", "nah",
+    "cancel", "stop", "don't", "wait", "si", "vale", "dale", "claro", "envialo", "mandalo", "cancela",
+}
+
+
+def _name_ratio(word: str) -> float:
+    word = _normalize(word).replace(" ", "").strip("'")
+    for heard, sound in (("np", "mp"), ("nf", "mp"), ("ll", "li")):  # "en Forio", "en pollo"
+        word = word.replace(heard, sound)
+    names = [_normalize(settings.assistant_name).strip()] + [_normalize(w).strip() for w in settings.wake_words]
+    return max((difflib.SequenceMatcher(None, word, n).ratio() for n in names), default=0.0) if word else 0.0
+
+
+def fix_name(text: str) -> tuple[str, bool]:
+    """The detector heard his name, so the closest thing to it in the text is his name,
+    however it was spelled ("Emporia", "Imporio", "In porio"). Returns (text, found)."""
+    words = text.split()
+    best, at, size = 0.0, 0, 1
+    for i in range(len(words)):
+        for n in (1, 2):
+            if i + n > len(words):
+                break
+            r = _name_ratio("".join(words[i:i + n])) - (0.02 if n == 2 else 0.0)
+            if r > best:
+                best, at, size = r, i, n
+    if best < 0.65:
+        return text, False
+    old = " ".join(words[at:at + size])
+    end = re.search(r"[^\w']*$", old).group(0)
+    words[at:at + size] = [settings.assistant_name + end]
+    return " ".join(words), True
+
+
+@dataclass
+class _Capture:
+    """What you're saying to him right now."""
+
+    audio: list[np.ndarray]
+    kind: str  # "name": his name is in it; "question": right after just his name; "reply"
+    score: float
+    music: bool
+    floor: float  # a sound counts as you only above this level
+    began: int  # frame number
+    quiet: int = 0  # frames of silence since you last spoke
+    voiced: int = 0  # frames of speech after his name
+    run: int = 0
+    version: int = 0  # goes up when you say more, so old text isn't used
+    asked: int = -1  # version sent to be turned into text
+    text: str | None = None
+    text_version: int = -1
+    language: str | None = None
+    took: float = 0.0
+    lead: int = 0  # samples before the moment his name was heard
+    check: str | None = None  # not sure it was his name: what the words say
+    wait: int = 0  # "question"/"reply": give up after this many frames without speech
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
 class Ears:
     def __init__(
         self,
@@ -206,62 +229,68 @@ class Ears:
         music_on: Callable[[], bool] | None = None,
         on_wake: Callable[[], None] | None = None,
         on_ignored: Callable[[], None] | None = None,
+        on_interrupt: Callable[[], None] | None = None,
+        saying_name: Callable[[], bool] | None = None,
+        on_sound: Callable[[], None] | None = None,
     ):
-        """on_heard(text, addressed, language): addressed=True when the name was said or
-        we're inside the follow-up window. on_state('listening'|'hearing'|'muted')."""
+        """on_heard(text, language, audio, accurate): something said to him.
+        on_state('listening'|'hearing'|'muted')."""
         self.on_heard = on_heard
         self.on_state = on_state
-        self._frames: queue.Queue[np.ndarray] = queue.Queue(maxsize=2000)
-        self._paused = threading.Event()  # set while Emporio is talking
-        self.muted = False
-        self._follow_up_until = 0.0
-        # After you say just "Emporio": your question comes next. While music plays this is
-        # the only time he listens without hearing his name in the same sentence.
-        self._name_until = 0.0
-        self._speech_started = 0.0
-        self._stop = threading.Event()
-        self._model = None
-        self.ready = threading.Event()
-        self.error: str | None = None
         # macOS gives an app pure digital silence (not an error) when it has no
         # microphone permission, so watch for that and tell the user how to fix it.
         self.on_mic_blocked = on_mic_blocked
-        # Called the moment someone starts talking, to get things ready early.
+        # His name was heard: get the AI and the voice ready while you're still asking.
         self.on_speech_begin = on_speech_begin
-        self.model_name = settings.whisper_model
-        self._pending: tuple[np.ndarray, float] | None = None  # first half of a paused sentence
-        # Called when only his name was said ("Emporio." ... pause ... question).
+        # Only his name was said ("Emporio." ... pause ... question).
         self.on_name_only = on_name_only
-        self.last_voice_at = 0.0  # when the last loud frame arrived
-        self.last_transcribe_s = 0.0
-        self._zero_frames = 0
-        self.mic_blocked = False
-        # Music: music_on() says if a song is playing; on_wake() turns it down the
-        # moment his name is heard.
         self.music_on = music_on
+        # His name was heard: the music goes down, the screen wakes up.
         self.on_wake = on_wake
-        # Called when a sentence turned out not to be for him (nothing heard, no name),
-        # so music turned down for it always comes back.
+        # It turned out not to be for him: the music comes back.
         self.on_ignored = on_ignored
-        self._spotted = False  # his name was heard by the quick check over the music
-        self.talking = False  # you're in the middle of a sentence
-        self._music_utt = False  # music was playing during this sentence
-        self._woke = False  # his name was already heard in this sentence
+        # You called him while he was talking: he stops and listens.
+        self.on_interrupt = on_interrupt
+        # True while he is saying his own name out loud (that mustn't wake him).
+        self.saying_name = saying_name
+        # There's sound in the room (now and then): time to check whether music is playing.
+        self.on_sound = on_sound
+        self._sound_at = -10**9
+
+        self.muted = False
+        self.ready = threading.Event()
+        self.error: str | None = None
+        self.talking = False  # you're in the middle of telling him something
+        self.last_voice_at = 0.0
+        self.last_transcribe_s = 0.0
+        self.mic_blocked = False
+        self._zero_frames = 0
+        self._sound: queue.Queue[np.ndarray] = queue.Queue(maxsize=2000)
+        self._todo: queue.Queue[tuple[_Capture, int, np.ndarray]] = queue.Queue()
+        self._stop = threading.Event()
+        self._paused = threading.Event()  # set while he's thinking or talking
+        self._open_reply = 0.0  # seconds to listen for a short answer without his name
+        self._engine: Any = None
+        self._wake: Any = None
+        self._vad: Any = None
+        self._cap: _Capture | None = None
+        self._n = 0  # frames heard so far
+        self._memory: deque[tuple[np.ndarray, float, bool]] = deque(maxlen=_MEMORY)
+        self._room = 0.004  # the room's background level
+        self._name_at = -10**9
+        self._maybe: tuple[int, float] | None = None
 
     # ------------------------------------------------------------ control
 
     def pause(self) -> None:
+        """He's thinking or talking: only his name (to interrupt him) counts now."""
         self._paused.set()
 
-    def resume(self, follow_up: bool = True) -> None:
-        # Drop anything the mic caught while Emporio was speaking (his own voice).
-        while not self._frames.empty():
-            try:
-                self._frames.get_nowait()
-            except queue.Empty:
-                break
-        if follow_up:
-            self._follow_up_until = time.time() + settings.follow_up_seconds
+    def resume(self, follow_up: bool = True, reply_seconds: float = 0.0) -> None:
+        """He's done. reply_seconds: he asked you something, so a short answer counts
+        without his name."""
+        seconds = max(reply_seconds, settings.follow_up_seconds) if follow_up else 0.0
+        self._open_reply = seconds
         self._paused.clear()
 
     def set_muted(self, muted: bool) -> None:
@@ -276,37 +305,20 @@ class Ears:
     def start(self) -> None:
         threading.Thread(target=self._run, name="ears", daemon=True).start()
 
-    def _load_model(self):
-        from faster_whisper import WhisperModel
+    def _load(self) -> None:
+        from . import speech, wake
 
-        compute = "int8" if settings.whisper_device == "cpu" else "float16"
-        name = settings.whisper_model
-        names = [name]
-        if english_only() and name in _HAS_ENGLISH_MODEL:
-            names.insert(0, f"{name}.en")  # same speed, hears English better
-        for n, candidate in enumerate(names):
-            log.info("Loading Whisper '%s' on %s", candidate, settings.whisper_device)
-            try:
-                model = WhisperModel(
-                    candidate,
-                    device=settings.whisper_device,
-                    compute_type=compute,
-                    cpu_threads=_physical_cores(),
-                )
-            except Exception:
-                if n == len(names) - 1:
-                    raise
-                log.warning("Couldn't load Whisper '%s'; using '%s'", candidate, names[-1], exc_info=True)
-                continue
-            self.model_name = candidate
-            _warm(model)
-            return model
+        self._wake = wake.WakeWord()
+        self._vad = wake.SpeechDetector()
+        self._engine = speech.load()
+        if not self._engine.accurate:
+            speech.upgrade_later(lambda engine: setattr(self, "_engine", engine))
 
     def _callback(self, indata, frames, time_info, status) -> None:  # audio thread
-        if self._paused.is_set() or self.muted:
+        if self.muted:
             return
         try:
-            self._frames.put_nowait(indata[:, 0].copy())
+            self._sound.put_nowait(indata[:, 0].copy())
         except queue.Full:
             pass
 
@@ -314,191 +326,300 @@ class Ears:
         try:
             import sounddevice as sd
 
-            self._model = self._load_model()
+            self._load()
             device = settings.mic_device or None
             if device and device.isdigit():
                 device = int(device)
-            stream = sd.InputStream(
-                samplerate=SAMPLE_RATE,
-                channels=1,
-                dtype="float32",
-                blocksize=FRAME,
-                device=device,
-                callback=self._callback,
-            )
+            stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                                    blocksize=FRAME, device=device, callback=self._callback)
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
-            log.exception("Microphone or Whisper failed to start")
+            log.exception("Microphone or speech model failed to start")
             self.ready.set()
             return
-
+        threading.Thread(target=self._write_loop, name="words", daemon=True).start()
         with stream:
             self.ready.set()
             self.on_state("listening")
-            self._segment_loop()
+            while not self._stop.is_set():
+                try:
+                    frame = self._sound.get(timeout=0.5)
+                except queue.Empty:
+                    if self.muted and self._cap is not None:
+                        self._drop("muted")
+                    continue
+                try:
+                    self.hear(frame)
+                except Exception:
+                    log.exception("Listening hiccup")
+                    self._cap = None
 
-    def _segment_loop(self) -> None:
-        noise = 0.004  # running estimate of the room's background level (RMS)
-        pre_roll: list[np.ndarray] = []
-        speech: list[np.ndarray] = []
-        in_speech = False
-        voiced = 0
-        silent = 0
-        end_frames = int(_END_SILENCE_S * SAMPLE_RATE / FRAME)
-        max_frames = int(_MAX_UTTERANCE_S * SAMPLE_RATE / FRAME)
-        spot_every = int(_SPOT_EVERY_S * SAMPLE_RATE / FRAME)
-        last_spot = 0
-        recent: list[float] = []  # loudness of the last frames, while his name is being answered
+    # ---------------------------------------------------------- listening
 
-        while not self._stop.is_set():
-            self._flush_pending(in_speech)
-            try:
-                frame = self._frames.get(timeout=0.5)
-            except queue.Empty:
-                if in_speech and self._paused.is_set():
-                    speech, in_speech = [], False
-                    self.talking = False
-                continue
+    def hear(self, frame: np.ndarray) -> None:
+        """One 30 ms piece of sound."""
+        self._n += 1
+        self._watch_for_blocked_mic(frame)
+        level = float(np.sqrt(np.mean(frame**2)) + 1e-9)
+        voice = self._vad.feed(frame) > 0.45 and level > max(0.0025, self._room * 1.4)
+        if not voice:
+            self._room = 0.98 * self._room + 0.02 * min(level, self._room * 4)
+        elif self.on_sound and self._n - self._sound_at > _SOUND_EVERY:
+            self._sound_at = self._n
+            self._call(self.on_sound)
+        self._memory.append((frame, level, voice))
 
-            self._watch_for_blocked_mic(frame)
-            rms = float(np.sqrt(np.mean(frame**2)) + 1e-9)
-            loud = rms > noise * settings.mic_sensitivity and rms > 0.006
+        score = self._wake.feed(frame)
+        if score is not None and self._heard_name(score):
+            self._name(score)
+        if self._cap is not None:
+            self._follow(frame, level)
+        elif self._open_reply and not self._paused.is_set():
+            seconds, self._open_reply = self._open_reply, 0.0
+            self._cap = _Capture([], "reply", 1.0, self._music(), self._floor(), self._n, wait=_frames(seconds))
+            self._vad.reset()
 
-            if not in_speech:
-                # Adapt slowly to the room so fans or music don't count as speech.
-                noise = 0.98 * noise + 0.02 * min(rms, noise * 4)
-                pre_roll.append(frame)
-                if len(pre_roll) > _PRE_ROLL_FRAMES:
-                    pre_roll.pop(0)
-                if loud:
-                    in_speech, voiced, silent = True, 1, 0
-                    speech = list(pre_roll)
-                    last_spot = 0
-                    self._begin()
-                continue
+    def _heard_name(self, score: float) -> bool:
+        cap = self._cap
+        if cap is not None and cap.score < _NAME_SURE <= score:
+            log.info("Heard his name (%.2f)", score)  # a moment ago it was only a maybe
+            cap.score = score
+            self._woken()
+            return False
+        if cap is not None and cap.kind == "name" and self._n - cap.began < _NAME_AGAIN:
+            if cap.score >= _NAME_SURE:
+                cap.score = max(cap.score, score)
+            return False
+        if score < _NAME_MAYBE or self._n - self._name_at < _NAME_AGAIN:
+            return False
+        if self._paused.is_set():
+            if score < _NAME_OVER_HIMSELF:
+                return False
+            if self.saying_name is not None and self.saying_name():
+                return False
+        return True
 
-            speech.append(frame)
-            if self._woke and self._music_utt:
-                recent.append(rms)
-                if len(recent) > _FLOOR_FRAMES:
-                    recent.pop(0)
-                if len(recent) == _FLOOR_FRAMES:
-                    # The song keeps the mic busy: you've stopped when it's back to its level.
-                    loud = loud and rms > float(np.percentile(recent, 20)) * _FLOOR_RATIO
-            else:
-                recent = []
-            if loud:
-                voiced += 1
-                silent = 0
-                self.last_voice_at = time.time()
-            else:
-                silent += 1
+    def _music(self) -> bool:
+        try:
+            return bool(self.music_on and self.music_on())
+        except Exception:
+            return False
 
-            if not self._woke and len(speech) - last_spot >= spot_every and self._music_playing():
-                last_spot = len(speech)
-                cut = self._spot(speech)
-                if cut is not None:
-                    # His name: keep only from there on (the song before it is dropped),
-                    # and the 20 s limit counts from the name.
-                    speech = speech[cut:]
-                    last_spot = 0
+    def _floor(self, name: bool = False) -> float:
+        """How loud a sound must be to count as you talking to him.
 
-            if silent >= end_frames or len(speech) >= max_frames:
-                in_speech = False
-                self.talking = False
-                pre_roll = []
-                if self._music_utt and not self._woke and self._speech_started >= self._name_until:
-                    # Only the song so far: just check its last seconds for his name
-                    # instead of writing out the whole song (that would make him slow).
-                    speech = speech[-int(_SPOT_WINDOW_S * SAMPLE_RATE / FRAME) - spot_every:]
-                audio = np.concatenate(speech)
-                speech = []
-                recent = []
-                if voiced * FRAME / SAMPLE_RATE >= _MIN_SPEECH_S:
-                    self._handle(audio)
-                else:
-                    self._not_for_me()
-                if not self._paused.is_set() and not self.muted:
-                    self.on_state("listening")
+        Songs have voices in them too. Over music you're the one near the microphone, and
+        the song goes down as soon as he hears his name: what's left of it is far quieter
+        than you were, saying it."""
+        quiet = max(0.0025, self._room * 1.4)
+        if not name:
+            return quiet
+        levels = [lv for _, lv, _ in self._memory]
+        said = float(np.percentile(levels[-_NAME_BACK:], 85))
+        before = levels[:-_NAME_BACK]
+        behind = float(np.median(before)) if len(before) > 20 else 0.0
+        if self._music():
+            return max(quiet, 0.25 * said)
+        # Sound he can't turn down (a video, the TV): you have to be above it.
+        return max(quiet, min(behind * 1.2, 0.5 * said))
 
-    def _begin(self) -> None:
-        """You started talking."""
-        self._speech_started = time.time()
-        self.last_voice_at = self._speech_started
+    def _name(self, score: float) -> None:
+        self._name_at = self._n
+        old = self._cap
+        if old is not None and old.kind != "reply" and old.voiced > _frames(0.3) and old.quiet < _END:
+            return  # "...Emporio" in the middle of what you're already telling him
+        sure = score >= _NAME_SURE
+        log.info("Heard his name (%.2f%s)", score, "" if sure else ", checking the words")
+        if self._paused.is_set() and self.on_interrupt:
+            self._call(self.on_interrupt)
+        music = self._music()
+        frames = [f for f, _, _ in self._memory]
+        start = max(0, len(frames) - _NAME_BACK)
+        if not music:
+            start = min(start, self._sentence_start())
+        self._cap = _Capture(frames[start:-1], "name", score, music, self._floor(name=True), self._n)
+        self._cap.lead = sum(map(len, self._cap.audio))
         self.talking = True
-        self._woke = False
-        self._spotted = False
-        self._music_utt = False
-        self.on_state("hearing")
+        self.last_voice_at = time.time()
         if self.on_speech_begin:
-            try:
-                self.on_speech_begin()
-            except Exception:
-                log.debug("speech-begin hook failed", exc_info=True)
-        # Your question right after "Emporio": turn the music down straight away.
-        # (Anything else over music waits until his name is heard.)
-        if self._speech_started < self._name_until and self._music_playing():
-            self._music_utt = True
-            self._wake()
+            self._call(self.on_speech_begin)
+        if sure:
+            self._woken()
 
-    def _music_playing(self) -> bool:
-        if self.music_on is None:
-            return False
-        try:
-            return bool(self.music_on())
-        except Exception:
-            return False
-
-    def _not_for_me(self) -> None:
-        """The sentence wasn't for him: let the music come back (unless he's still
-        waiting for your question after his name)."""
-        if self.on_ignored and time.time() >= self._name_until:
-            try:
-                self.on_ignored()
-            except Exception:
-                log.debug("ignored hook failed", exc_info=True)
-
-    def _wake(self) -> None:
-        self._woke = True
+    def _woken(self) -> None:
+        self.on_state("hearing")
         if self.on_wake:
-            try:
-                self.on_wake()
-            except Exception:
-                log.debug("wake hook failed", exc_info=True)
+            self._call(self.on_wake)
 
-    def _spot(self, speech: list[np.ndarray]) -> int | None:
-        """Music is on and you're talking: is his name in the last couple of seconds?
-        Returns the frame to keep the recording from, or None."""
-        self._music_utt = True
-        window = int(_SPOT_WINDOW_S * SAMPLE_RATE / FRAME)
-        start = max(0, len(speech) - window)
-        audio = clean_audio(np.concatenate(speech[start:]))
-        try:
-            segments, _ = self._model.transcribe(
-                audio, language="en", beam_size=1, vad_filter=False, without_timestamps=False,
-                word_timestamps=True, condition_on_previous_text=False,
-                initial_prompt=f"{settings.assistant_name}.",
-            )
-            segments = list(segments)
-        except Exception:
-            log.debug("Listening for the name failed", exc_info=True)
-            return None
-        text = " ".join(s.text.strip() for s in segments if _sure(s))
-        if not find_wake(text, settings.wake_words, strict=True):
-            return None
-        log.info("Heard his name over the music; turning it down")
-        self._spotted = True
-        self._wake()
-        at = 0.0
-        for seg in segments:
-            for w in getattr(seg, "words", None) or []:
-                if find_wake(w.word, settings.wake_words):
-                    at = max(0.0, float(w.start) - _SPOT_BACK_S)
-                    break
-            else:
+    def _sentence_start(self) -> int:
+        """Where the sentence his name ended began ("what time is it, Emporio?")."""
+        gap, voices = 0, [v for _, _, v in self._memory]
+        for i in range(len(voices) - 1, -1, -1):
+            gap = 0 if voices[i] else gap + 1
+            if gap >= _GAP:
+                return min(len(voices) - 1, i + _GAP - 3)
+        return 0
+
+    def _follow(self, frame: np.ndarray, level: float) -> None:
+        """You're (maybe) talking to him: notice when you've finished."""
+        cap = self._cap
+        cap.audio.append(frame)
+        # Over a song the voice detector gets confused, but there the level says it all.
+        if level > cap.floor and (cap.music or self._vad.prob > 0.4):
+            cap.run += 1
+            if cap.run >= 3:  # 90 ms: a voice, not a click
+                if cap.voiced == 0 and cap.kind != "name":
+                    self.talking = True
+                    cap.audio = [f for f, _, _ in list(self._memory)[-_frames(0.5):]]
+                    self._woken()
+                cap.voiced += 1
+                if cap.quiet and len(cap.audio) < _frames(_MAX_S):
+                    cap.version += 1
+                cap.quiet = 0
+                self.last_voice_at = time.time()
+        else:
+            cap.run = 0
+            cap.quiet += 1
+
+        if cap.score < _NAME_SURE and self._n - cap.began == _CHECK_AFTER:
+            self._write(cap, _CHECK, np.concatenate(cap.audio))
+        if cap.check is not None and cap.score < _NAME_SURE:
+            text, cap.check = cap.check, None
+            if not fix_name(text)[1]:
+                self._name_at = -10**9  # the next one may be real
+                self._drop(f"no name in {text!r}")
+                return
+            cap.score = 1.0  # the words agree: it was his name
+            self._woken()
+        if cap.kind != "name" and not cap.voiced:
+            if self._n - cap.began >= cap.wait:
+                self._drop("no question came")
+            return
+        if cap.quiet >= _START_WRITING and cap.asked != cap.version:
+            cap.asked = cap.version
+            self._write(cap, cap.version, np.concatenate(cap.audio))
+        if len(cap.audio) >= _frames(_MAX_S) and cap.asked != cap.version:
+            cap.asked = cap.version
+            self._write(cap, cap.version, np.concatenate(cap.audio))
+        with cap.lock:
+            done = cap.text is not None and cap.text_version == cap.version
+        if done:
+            self._decide(cap)
+
+    def _write(self, cap: _Capture, version: int, audio: np.ndarray) -> None:
+        self._todo.put((cap, version, audio))
+
+    def _write_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.write_next(timeout=0.5)
+            except queue.Empty:
                 continue
-            break
-        return start + int(at * SAMPLE_RATE / FRAME)
+
+    def write_next(self, timeout: float | None = None) -> None:
+        cap, version, audio = self._todo.get(timeout=timeout)
+        if cap is not self._cap or version not in (cap.version, _CHECK):
+            return  # you've said more since: that version is on its way
+        started = time.time()
+        try:
+            text, language = self._engine.transcribe(clean_audio(audio))
+            rest = audio[cap.lead:]
+            if not text and cap.kind == "name" and len(rest) > SAMPLE_RATE // 2 and cap.voiced > 8:
+                # The loud song around his name drowned everything: read only what came
+                # after it, when the song was already down.
+                text, language = self._engine.transcribe(clean_audio(rest))
+                text = text and f"{settings.assistant_name}, {text}"
+        except Exception:
+            log.exception("Transcription failed")
+            text, language = "", None
+        took = time.time() - started
+        log.info("Wrote down %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, took)
+        if version == _CHECK:
+            cap.check = text
+            return
+        with cap.lock:
+            cap.text, cap.language, cap.took, cap.text_version = text, language, took, version
+
+    def _decide(self, cap: _Capture) -> None:
+        """The text so far is ready: is it for him, and have you finished?"""
+        text, named = cap.text, True
+        if cap.kind == "name":
+            if cap.score < _NAME_SURE:
+                return  # still checking
+            text, named = fix_name(text)
+            if not named and cap.score < _NAME_CERTAIN and len(_normalize(text).split()) > 1:
+                self._drop(f"no name in {text!r}")  # a song after all
+                return
+            if named:
+                text = from_the_name(text, settings.wake_words)
+            if _just_the_name(text) or (not named and not cap.voiced):
+                if cap.quiet >= _ALONE:
+                    self._only_name(cap)
+                return
+        elif len(_normalize(text).strip()) < 2:
+            if cap.quiet >= _END:
+                self._drop("nothing said")
+            return
+        if cap.kind == "reply" and not self._good_reply(text):
+            if cap.quiet >= _END:
+                self._drop(f"not an answer: {text!r}")
+            return
+        full = len(cap.audio) >= _frames(_MAX_S)
+        if not full and cap.quiet < self._patience(text):
+            return
+        self._deliver(cap, text)
+
+    @staticmethod
+    def _patience(text: str) -> int:
+        from .quick import match
+
+        if _looks_unfinished(text):
+            return _END_UNFINISHED
+        if text.rstrip().endswith("?") or match(text):
+            return _END_SURE
+        return _END
+
+    @staticmethod
+    def _good_reply(text: str) -> bool:
+        """With FOLLOW_UP_SECONDS on, anything counts. Otherwise only yes, no and the like."""
+        if settings.follow_up_seconds > 0:
+            return True
+        words = _normalize(text).split()
+        return 0 < len(words) <= 6 and bool(_ANSWERS & set(words))
+
+    def _only_name(self, cap: _Capture) -> None:
+        log.info("Just his name; waiting for the question")
+        wait = _NAME_WAIT_MUSIC_S if cap.music else _NAME_WAIT_S
+        self._cap = _Capture([], "question", 1.0, cap.music, cap.floor, self._n, wait=_frames(wait))
+        self.talking = False
+        if self.on_name_only:
+            self._call(self.on_name_only)
+
+    def _deliver(self, cap: _Capture, text: str) -> None:
+        self._cap = None
+        self.talking = False
+        self.last_transcribe_s = cap.took
+        log.info("Heard (to me): %s", text)
+        # The recording goes along: the AI listens to it when music was playing, or when
+        # the text comes from the small model.
+        self.on_heard(text, cap.language, clean_audio(np.concatenate(cap.audio)),
+                      bool(getattr(self._engine, "accurate", False)) and not cap.music)
+
+    def _drop(self, why: str) -> None:
+        log.info("Not for him: %s", why)
+        self._cap = None
+        self.talking = False
+        if self.on_ignored:
+            self._call(self.on_ignored)
+        if not self._paused.is_set() and not self.muted:
+            self.on_state("listening")
+
+    @staticmethod
+    def _call(hook: Callable[[], None]) -> None:
+        try:
+            hook()
+        except Exception:
+            log.debug("listening hook failed", exc_info=True)
 
     def _watch_for_blocked_mic(self, frame: np.ndarray) -> None:
         if np.any(frame):
@@ -514,103 +635,3 @@ class Ears:
             log.warning("Microphone gives only silence; permission is probably off")
             if self.on_mic_blocked:
                 self.on_mic_blocked(True)
-
-    def _flush_pending(self, in_speech: bool) -> None:
-        """Nothing more came after a half sentence: answer what was said."""
-        if self._pending is not None and not in_speech \
-                and time.time() - self._pending[1] > _UNFINISHED_WAIT_S:
-            audio, _ = self._pending
-            self._pending = None
-            self._handle(audio, final=True)
-
-    def _handle(self, audio: np.ndarray, final: bool = False) -> None:
-        if self._pending is not None:
-            # The rest of a sentence you paused in: hear both halves together.
-            first, _ = self._pending
-            self._pending = None
-            audio = np.concatenate([first, np.zeros(SAMPLE_RATE // 4, dtype=np.float32), audio])
-            final = True
-        follow_up = self._speech_started < self._follow_up_until
-        name_wait = self._speech_started < self._name_until
-        music = self._music_utt or self._music_playing()
-        audio = clean_audio(audio)
-        if settings.language in ("en", "es"):
-            lang = settings.language
-        elif settings.whisper_language in ("", "auto"):
-            lang = None
-        else:
-            lang = settings.whisper_language  # skips language guessing: much faster
-        if self.model_name.endswith(".en"):
-            lang = "en"  # the English-only model can't do anything else
-        started = time.time()
-        prompt, hotwords = vocabulary()
-        try:
-            segments, info = self._model.transcribe(
-                audio,
-                language=lang,
-                beam_size=1,
-                vad_filter=True,
-                condition_on_previous_text=False,
-                without_timestamps=True,
-                initial_prompt=prompt,
-                hotwords=hotwords,
-            )
-            segments = [s for s in segments if s.no_speech_prob < 0.6]
-            text = " ".join(s.text.strip() for s in segments).strip()
-        except Exception:
-            log.exception("Transcription failed")
-            self._not_for_me()
-            return
-        self.last_transcribe_s = time.time() - started
-        log.info("Transcribed %.1fs of speech in %.2fs", len(audio) / SAMPLE_RATE, self.last_transcribe_s)
-        if not text or len(_normalize(text).strip()) < 2:
-            self._not_for_me()
-            return
-        if music and self._spotted:
-            # The quick check already heard his name clearly: any spelling of it will do.
-            named = find_wake(text, settings.wake_words)
-        elif music:
-            # Only the parts Whisper is sure were said, so a song can't put his name there.
-            sure = " ".join(s.text.strip() for s in segments if _sure(s))
-            named = find_wake(sure, settings.wake_words, strict=True)
-        else:
-            named = find_wake(text, settings.wake_words)
-        # With music on, only his name (or the question right after it) counts: the
-        # usual "answer without his name" window is off, so songs and chatter are ignored.
-        addressed = named or name_wait or (follow_up and not music)
-        if music and named:
-            text = from_the_name(text, settings.wake_words)  # drop the lyrics before his name
-            if not self._woke:
-                self._wake()
-        if named and _just_the_name(text):
-            # Only his name: wait for the question instead of answering "Emporio." on its own.
-            log.info("Heard his name; waiting for the question")
-            # Take your time: he keeps listening for the question without the name.
-            self._follow_up_until = time.time() + max(settings.follow_up_seconds, _NAME_WAIT_S)
-            self._name_until = self._follow_up_until
-            if self.on_name_only:
-                self.on_name_only()
-            return
-        if addressed and not final and _looks_unfinished(text) \
-                and len(audio) < _MAX_UTTERANCE_S * SAMPLE_RATE:
-            log.info("Sounds unfinished (%s); waiting for the rest", text)
-            self._pending = (audio, time.time())
-            self._follow_up_until = time.time() + _UNFINISHED_WAIT_S + 1
-            self._name_until = self._follow_up_until  # the rest of it counts, music or not
-            return
-        log.info("Heard (%s): %s", "to me" if addressed else "ignored", text)
-        if addressed:
-            self._follow_up_until = 0.0
-            self._name_until = 0.0
-        # The language is only passed on when it was really detected (not forced).
-        language = getattr(info, "language", None) if lang is None else (
-            lang if settings.language in ("en", "es") else None)
-        # The recording goes along too: Gemini can listen to it directly, which is more
-        # accurate than the fast local transcript.
-        self.on_heard(text, addressed, language, audio)
-
-
-def _sure(segment) -> bool:
-    """Whisper is confident this part was really said (not made up from the music)."""
-    return (getattr(segment, "no_speech_prob", 0.0) < _MUSIC_MAX_NO_SPEECH
-            and getattr(segment, "avg_logprob", 0.0) > _MUSIC_MIN_LOGPROB)
