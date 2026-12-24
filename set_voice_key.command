@@ -1,5 +1,5 @@
 #!/bin/bash
-# Gives Emporio a real, deep human voice (ElevenLabs), no file editing needed.
+# Switches Emporio from Leo to an ElevenLabs voice, no file editing needed.
 cd "$(dirname "$0")" || exit 1
 [ -f .env ] || cp .env.example .env
 echo
@@ -25,8 +25,8 @@ fi
 read -r -p "  Paste your ElevenLabs key here: " KEY
 KEY="$(printf '%s' "$KEY" | tr -d '[:space:]')"
 if [ -z "$KEY" ] && [ -n "$HAS_KEY" ]; then
+  KEY="$(grep -E "^ELEVENLABS_API_KEY=" .env | head -1 | cut -d= -f2-)"
   echo "  Kept your current key."
-  exit 0
 fi
 if [ -z "$KEY" ]; then
   echo "  Nothing was pasted. Run this again when you have the key."
@@ -41,14 +41,16 @@ from pathlib import Path
 key = sys.argv[1]
 env = Path(".env")
 text = env.read_text(encoding="utf-8") if env.exists() else ""
-line = f"ELEVENLABS_API_KEY={key}"
-if re.search(r"(?m)^ELEVENLABS_API_KEY=.*$", text):
-    text = re.sub(r"(?m)^ELEVENLABS_API_KEY=.*$", lambda m: line, text)
-else:
-    text = text.rstrip("\n") + "\n" + line + "\n"
+for name, value in (("ELEVENLABS_API_KEY", key), ("VOICE_ENGINE", "elevenlabs")):
+    line = f"{name}={value}"
+    if re.search(rf"(?m)^{name}=.*$", text):
+        text = re.sub(rf"(?m)^{name}=.*$", lambda m: line, text)
+    else:
+        text = text.rstrip("\n") + "\n" + line + "\n"
 env.write_text(text, encoding="utf-8")
 PY
 echo
 echo "  Saved. If Emporio is open, quit it (click the first dot, top left) and"
 echo "  double-click run.command. He'll talk with the new voice."
+echo "  To go back to Leo, put VOICE_ENGINE=auto in edit_settings.command."
 read -r -p "  Press Enter to close." _

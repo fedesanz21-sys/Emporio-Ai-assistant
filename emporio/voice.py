@@ -1,5 +1,5 @@
-"""Emporio's voice: ElevenLabs (a real, deep human voice) if a key is set, otherwise
-the Mac's own voice or free Microsoft neural voices."""
+"""Emporio's voice: Leo (free, made on this computer, see leo.py). Until Leo is downloaded,
+or if you choose another: ElevenLabs with a key, the Mac's own voice, or Microsoft's."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Callable
 import numpy as np
 import requests
 
+from . import leo
 from .config import DATA_DIR, IS_MAC, settings
 
 log = logging.getLogger("emporio.voice")
@@ -220,6 +221,8 @@ _last_warm = 0.0
 def warm_voice() -> None:
     """Wake the Mac's speech engine while you talk, so his first words come out at once."""
     global _last_warm
+    if leo.on():
+        return  # already loaded, nothing to wake
     if eleven_on():
         warm_elevenlabs()
         return
@@ -237,6 +240,14 @@ def warm_voice() -> None:
                 log.debug("Voice warm-up failed", exc_info=True)
 
     threading.Thread(target=work, name="voice-warm", daemon=True).start()
+
+
+def voice_name() -> str:
+    if leo.on():
+        return "Leo"
+    if eleven_on():
+        return "ElevenLabs"
+    return "Mac voice" if _engine() == "mac" else "Microsoft neural"
 
 
 def _engine() -> str:
@@ -290,7 +301,7 @@ def live_mac_voice(text: str, spanish: bool) -> str | None:
     Speaking live starts in a fraction of a second, because `say` plays while it's still
     working out the rest. Lines saved earlier (common replies) still play from the file.
     """
-    if eleven_on():
+    if leo.on() or eleven_on():
         return None
     if _engine() != "mac":
         return None
@@ -340,7 +351,19 @@ def estimated_envelope(text: str) -> tuple[list[float], float]:
     return env, seconds
 
 
-def synthesize(text: str, spanish: bool | None = None) -> bytes:
+def _leo(text: str, spanish: bool, first: bool) -> bytes:
+    samples, rate = leo.make(text, spanish, first)
+    return _wav_bytes(samples, rate)
+
+
+def synthesize(text: str, spanish: bool | None = None, first: bool = False) -> bytes:
+    """The sound of text. first: his first words of a reply, where speed counts most."""
+    if leo.on():
+        es = is_spanish(text) if spanish is None else spanish
+        try:
+            return _cached(f"leo1|{'es' if es else 'en'}", text, lambda: _leo(text, es, first))
+        except Exception as exc:
+            log.warning("Leo failed, using a backup voice: %s", exc)
     if eleven_on():
         try:
             engine = f"11pcm|{settings.elevenlabs_voice_id}|{settings.elevenlabs_model}"
@@ -491,7 +514,7 @@ class TextStream:
 # started. (The audio library picks the output once, at start.)
 
 
-def _wav_bytes(samples: np.ndarray) -> bytes:
+def _wav_bytes(samples: np.ndarray, rate: int = PLAY_RATE) -> bytes:
     import io
     import wave
 
@@ -500,7 +523,7 @@ def _wav_bytes(samples: np.ndarray) -> bytes:
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(PLAY_RATE)
+        w.setframerate(rate)
         w.writeframes(pcm.tobytes())
     return buf.getvalue()
 
@@ -590,6 +613,7 @@ class Speaker:
             self._play.join(0.1)
 
     def _prepare(self) -> None:
+        first = True
         while True:
             text = self._todo.get()
             if text is None or self.voice._stop.is_set():
@@ -600,7 +624,8 @@ class Speaker:
                 self._ready.put((text, live))  # spoken live: nothing to prepare
                 continue
             try:
-                samples = decode(synthesize(text, self.spanish))
+                samples = decode(synthesize(text, self.spanish, first))
+                first = False
             except Exception:
                 log.exception("Voice failed for %r", text)
                 self.voice.failed = True

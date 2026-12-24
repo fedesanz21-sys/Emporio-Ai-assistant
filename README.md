@@ -106,14 +106,15 @@ Set `CLASSROOM_SOURCE=email` in `.env` to always use the emails (by default he t
 
 **If Google makes you sign in again every week:** the app is still in "Testing" mode. In **Google Auth Platform → Audience**, click **Publish app**. You'll still see the "unverified" warning when you sign in, which is fine for your own use.
 
-### 5. (Optional) A better voice
-On a Mac, Emporio talks with your Mac's own voice, which starts speaking instantly because nothing goes over the internet. It picks the best English and Spanish voices you have installed.
+### 5. His voice: Leo
+Emporio talks as **Leo**, an upbeat, natural voice that's free and made on your computer: no account, no monthly limit, and it works offline, in English and Spanish. He downloads it by himself the first time (129 MB). Until it's there, your Mac's voice speaks for him.
 
-For a much nicer one, download a free Premium or Enhanced voice: **System Settings → Accessibility → Spoken Content → System voice → Manage Voices…**, pick English (for example "Evan (Enhanced)" or "Zoe (Premium)") and Spanish ("Jorge (Enhanced)" or "Mónica (Enhanced)"), and download them. Then double-click `choose_voice.command`: it plays every voice you have, numbered, and saves the one you type (English, and Spanish if you want). Emporio restarts with it. You can also set `MAC_VOICE` (and `MAC_VOICE_ES`) in `.env` yourself.
+Want another voice?
+- **One of your Mac's voices:** double-click `choose_voice.command`. It plays every voice you have, numbered, and saves the one you type. For nicer ones, first download a Premium or Enhanced voice in **System Settings → Accessibility → Spoken Content → System voice → Manage Voices…**
+- **ElevenLabs:** double-click `set_voice_key.command` and paste your API key. ElevenLabs retires "Brian", the voice used by default, on December 31, 2026. After that, put another voice's ID after `ELEVENLABS_VOICE_ID=` in `.env` (most need a paid plan).
+- **Microsoft's online voice:** set `VOICE_ENGINE=edge` (it takes longer to start each answer).
 
-**A real human voice (recommended):** double-click **`set_voice_key.command`**, make a free ElevenLabs account in the page that opens, copy your API key and paste it. He then talks as "Brian", a deep, warm American man, using ElevenLabs' fastest model so he still starts talking right away. When the free monthly allowance runs out he uses the Mac voice until it refills. Another ElevenLabs voice: put its ID after `ELEVENLABS_VOICE_ID=` in `.env`.
-
-For the online Microsoft voice he used before, set `VOICE_ENGINE=edge` (it sounds good but takes a few seconds to start each answer).
+To go back to Leo, set `VOICE_ENGINE=auto`.
 
 ### 6. (Optional) Play any song by voice
 You don't need this any more to play a song: "play Passionfruit by Drake" finds the song and tells the Spotify app to play it, with a free or Premium account. (The first time, macOS asks whether Emporio may control Spotify: click **OK**.) Connecting Spotify below is still useful for your own playlists by name ("play my playlist Chill"). It needs **Spotify Premium** (Spotify's rule) and a free Spotify developer app:
@@ -158,7 +159,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 | `SPEECH_MODEL` | `auto` uses Parakeet, a very accurate model for English and Spanish that runs on your Mac (setup downloads it once, 490 MB). If your computer is too slow for it, he uses Whisper. `parakeet` or `whisper` forces one. |
 | `WHISPER_MODEL` | The size of the stand-in Whisper: `tiny`, `base` or `small`. |
 | `WHISPER_LANGUAGE` | Only for Whisper: `en` (the default) is fastest, `auto` guesses the language each time. |
-| `VOICE_ENGINE` | `auto` uses the Mac's instant voice. `edge` uses the online Microsoft voice. |
+| `VOICE_ENGINE` | `auto` is Leo. `mac`, `elevenlabs` or `edge` (Microsoft, online) for another voice. |
 | `MAC_VOICE`, `MAC_VOICE_ES` | The Mac voice for English and Spanish replies, like `Evan (Enhanced)`. Empty picks the best one installed. |
 | `EMPORIO_LANGUAGE` | `auto` (English and Spanish), or `en` / `es` to lock one. |
 | `CLAUDE_EFFORT` | `low` replies fastest. `medium` thinks harder. |
@@ -194,7 +195,7 @@ Emporio still runs on Windows too: the same steps, with the scripts in the **`wi
 - `emporio/ears.py`: always-on listening and wake word
 - `emporio/brain.py`: his personality, his tools, and the Claude brain
 - `emporio/free_brain.py`: the free Gemini / Groq brain
-- `emporio/voice.py`: text to speech
+- `emporio/voice.py`: text to speech (`leo.py`: his voice, `say_as.py`: numbers and symbols as words)
 - `emporio/mac_control.py`: Mac apps, Spotify, Music and volume (AppleScript)
 - `emporio/pc_control.py`: Windows apps and media keys, PC status, websites
 - `emporio/google_services.py`: Gmail and Classroom

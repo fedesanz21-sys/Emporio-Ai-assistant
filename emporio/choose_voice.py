@@ -6,6 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from . import leo
 from .config import ROOT, settings
 from .voice import _NOVELTY, mac_voices, pick_mac_voice
 
@@ -99,9 +100,13 @@ def main(ask=input) -> int:
     print("  Tip: more natural voices are free in System Settings > Accessibility >")
     print("  Spoken Content > System voice > Manage Voices. Download any with")
     print("  (Enhanced) or (Premium), then run this again. (Siri voices can't be used.)")
+    print("  To go back to Leo, his normal voice: put VOICE_ENGINE=auto in edit_settings.command.")
     try:
-        print(f"\n  Right now he speaks English as {pick_mac_voice(False) or 'the online voice'}"
-              f" and Spanish as {pick_mac_voice(True) or 'the online voice'}.")
+        if leo.on():
+            print("\n  Right now he speaks as Leo.")
+        else:
+            print(f"\n  Right now he speaks English as {pick_mac_voice(False) or 'the online voice'}"
+                  f" and Spanish as {pick_mac_voice(True) or 'the online voice'}.")
     except Exception:
         pass
     updates: dict[str, str] = {}
@@ -115,8 +120,7 @@ def main(ask=input) -> int:
     if not updates:
         print("\n  Nothing changed.")
         return 1
-    if settings.voice_engine == "edge":
-        updates["VOICE_ENGINE"] = "auto"  # the Mac voices only play with this
+    updates["VOICE_ENGINE"] = "mac"  # otherwise Leo keeps talking
     save(updates, ROOT / ".env")
     print("\n  Saved: " + ", ".join(f"{k}={v}" for k, v in updates.items() if k != "VOICE_ENGINE"))
     return 0
