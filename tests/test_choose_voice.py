@@ -45,7 +45,7 @@ def test_full_pick(monkeypatch, tmp_path):
     assert played[4] == "Evan (Enhanced)"  # heard again
     env = (tmp_path / ".env").read_text()
     assert "MAC_VOICE=Evan (Enhanced)" in env and "MAC_VOICE_ES=Mónica (Enhanced)" in env
-    assert "VOICE_ENGINE=auto" in env and "GEMINI_API_KEY=abc" in env
+    assert "VOICE_ENGINE=mac" in env and "GEMINI_API_KEY=abc" in env
 
 
 def test_enter_keeps_everything(monkeypatch, tmp_path):

@@ -108,11 +108,15 @@ class Emporio:
     # ------------------------------------------------------------- startup
 
     def start(self) -> None:
+        from . import leo
+        from .voice import voice_name
+
+        leo.get_ready(then=self._prepare_lines)
         self.health = {
             "claude": bool(settings.active_brain),
             "brain": settings.active_brain,
             "google": google.is_connected(),
-            "voice": "ElevenLabs" if settings.elevenlabs_api_key and settings.elevenlabs_voice_id else "Microsoft neural",
+            "voice": voice_name(),
             "mic": "starting",
         }
         try:
@@ -162,10 +166,17 @@ class Emporio:
         threading.Thread(target=self._warm_voice, name="voice-warmup", daemon=True).start()
 
     def _warm_voice(self) -> None:
+        from . import leo
+
+        time.sleep(8)  # after the hello, so it doesn't slow that down
+        if not leo.wanted():  # Leo prepares them himself, once he's loaded
+            self._prepare_lines(wait=0)
+
+    def _prepare_lines(self, wait: float = 15) -> None:
         from .quick import common_lines
         from .voice import warm_up
 
-        time.sleep(8)  # after the hello, so it doesn't slow that down
+        time.sleep(wait)
         warm_up(common_lines())
 
     def _mic_blocked(self, blocked: bool) -> None:

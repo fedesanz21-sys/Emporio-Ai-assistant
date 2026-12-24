@@ -20,7 +20,7 @@ def _fake_sd(monkeypatch, played):
 def test_sentences_play_in_order_and_overlap(monkeypatch):
     played, made = [], []
 
-    def synth(text, spanish=None):
+    def synth(text, spanish=None, first=False):
         made.append((text, spanish, time.time()))
         time.sleep(0.05)
         return text.encode()
@@ -43,7 +43,7 @@ def test_sentences_play_in_order_and_overlap(monkeypatch):
 def test_stop_cuts_it_short(monkeypatch):
     played = []
     _fake_sd(monkeypatch, played)
-    monkeypatch.setattr(v, "synthesize", lambda t, spanish=None: b"x")
+    monkeypatch.setattr(v, "synthesize", lambda t, spanish=None, first=False: b"x")
     monkeypatch.setattr(v, "decode", lambda b: np.zeros(v.PLAY_RATE * 5, dtype=np.float32))
     voice = v.Voice()
     sp = voice.stream()
@@ -58,7 +58,7 @@ def test_stop_cuts_it_short(monkeypatch):
 def test_speak_splits_long_text(monkeypatch):
     played, made = [], []
     _fake_sd(monkeypatch, played)
-    monkeypatch.setattr(v, "synthesize", lambda t, spanish=None: made.append(t) or b"x")
+    monkeypatch.setattr(v, "synthesize", lambda t, spanish=None, first=False: made.append(t) or b"x")
     monkeypatch.setattr(v, "decode", lambda b: np.zeros(100, dtype=np.float32))
     v.Voice().speak("Good evening, Fede. You have two emails. One is from your teacher.")
     assert made == ["Good evening, Fede.", "You have two emails.", "One is from your teacher."]
@@ -68,7 +68,7 @@ def test_failed_voice_is_reported(monkeypatch):
     played = []
     _fake_sd(monkeypatch, played)
 
-    def boom(t, spanish=None):
+    def boom(t, spanish=None, first=False):
         raise RuntimeError("offline")
 
     monkeypatch.setattr(v, "synthesize", boom)
@@ -108,7 +108,7 @@ def test_mac_stop_ends_afplay(tmp_path, monkeypatch):
 def test_mac_afplay_failure_is_reported(tmp_path, monkeypatch):
     _fake_afplay(tmp_path, monkeypatch, "echo 'no output device' >&2; exit 1")
     voice = v.Voice()
-    monkeypatch.setattr(v, "synthesize", lambda t, spanish=None: b"x")
+    monkeypatch.setattr(v, "synthesize", lambda t, spanish=None, first=False: b"x")
     monkeypatch.setattr(v, "decode", lambda b: np.zeros(v.PLAY_RATE // 10, dtype=np.float32))
     sp = voice.stream()
     sp.add("Hello there.")
